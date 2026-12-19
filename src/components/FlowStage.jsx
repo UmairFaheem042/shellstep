@@ -1,5 +1,8 @@
+import { Fragment } from 'react'
 import { Cpu, HardDrive, Monitor, Terminal as TerminalIcon } from 'lucide-react'
 import { CMD_HINT, argHint, optionHint } from '../engine/explain'
+
+const OP_LABEL = { '|': 'pipe into next', '&&': 'then, if ok', ';': 'then' }
 
 const NODES = [
   { id: 'terminal', Icon: Monitor, label: 'Terminal', sub: 'where you type' },
@@ -29,36 +32,64 @@ export default function FlowStage({ kind, view, isErr, caption, recap, speed, pa
       <div className="builder">
         {kind === 'flow' && parts && (
           <div className="chips-row">
-            {view.cmdShown && (
-              <Chip
-                key={`${view.j}-cmd`}
-                kind="cmd"
-                label="command"
-                text={parts.command}
-                hint={CMD_HINT[parts.command] ?? 'not a known program'}
-              />
-            )}
-            {parts.options.slice(0, view.optsShown).map((o, i) => (
-              <Chip key={`${view.j}-o${i}`} kind="opt" label="option" text={o} hint={optionHint(parts.command, o)} />
-            ))}
-            {parts.args.slice(0, view.argsShown).map((a, i) => (
-              <Chip
-                key={`${view.j}-a${i}`}
-                kind="arg"
-                label="argument"
-                text={a}
-                hint={argHint(parts.command, a, parts.roles[i], parts)}
-              />
-            ))}
-            {view.redirShown && parts.redirect && (
-              <Chip
-                key={`${view.j}-r`}
-                kind="redir"
-                label="redirect"
-                text={`${parts.redirect.op} ${parts.redirect.target}`}
-                hint={parts.redirect.op === '>>' ? 'add the output to the end of the file' : 'write the output into the file'}
-              />
-            )}
+            {parts.segments.map((seg, si) => {
+              const sv = view.segViews[si] ?? {}
+              return (
+                <Fragment key={si}>
+                  {si > 0 && sv.opShown && (
+                    <Chip
+                      key={`${view.j}-op${si}`}
+                      kind="op"
+                      label="connector"
+                      text={parts.connectors[si - 1]}
+                      hint={OP_LABEL[parts.connectors[si - 1]] ?? 'connects to the next command'}
+                    />
+                  )}
+                  {sv.cmdShown && (
+                    <Chip
+                      key={`${view.j}-${si}-cmd`}
+                      kind="cmd"
+                      label="command"
+                      text={seg.command}
+                      hint={CMD_HINT[seg.command] ?? 'not a known program'}
+                    />
+                  )}
+                  {seg.options.slice(0, sv.optsShown).map((o, i) => (
+                    <Chip key={`${view.j}-${si}-o${i}`} kind="opt" label="option" text={o} hint={optionHint(seg.command, o)} />
+                  ))}
+                  {seg.args.slice(0, sv.argsShown).map((a, i) => (
+                    <Chip
+                      key={`${view.j}-${si}-a${i}`}
+                      kind="arg"
+                      label="argument"
+                      text={a}
+                      hint={argHint(seg.command, a, seg.roles[i], seg)}
+                    />
+                  ))}
+                  {sv.inputShown && seg.input && (
+                    <Chip key={`${view.j}-${si}-in`} kind="redir" label="redirect" text={`< ${seg.input}`} hint="read this file in as input" />
+                  )}
+                  {sv.redirShown && seg.redirect && (
+                    <Chip
+                      key={`${view.j}-${si}-r`}
+                      kind="redir"
+                      label="redirect"
+                      text={`${seg.redirect.op} ${seg.redirect.target}`}
+                      hint={seg.redirect.op === '>>' ? 'add the output to the end of the file' : 'write the output into the file'}
+                    />
+                  )}
+                  {sv.redirShown && seg.errRedirect && (
+                    <Chip
+                      key={`${view.j}-${si}-er`}
+                      kind="redir"
+                      label="redirect"
+                      text={`${seg.errRedirect.op} ${seg.errRedirect.target}`}
+                      hint="send error messages into this file instead of the screen"
+                    />
+                  )}
+                </Fragment>
+              )
+            })}
           </div>
         )}
 

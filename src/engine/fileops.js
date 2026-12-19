@@ -72,6 +72,12 @@ export const fileDocs = {
     desc: 'Show a file one screen at a time. Space moves down, / searches, q quits.',
     options: [],
   },
+  sort: {
+    short: 'sort lines of text',
+    synopsis: 'sort [FILE]...',
+    desc: 'Sort the lines of each FILE, or of standard input if none is given, and print them in order.',
+    options: [],
+  },
   file: { short: 'determine the type of a file', synopsis: 'file FILE...', desc: 'Look at what a file really is, whatever its name says.', options: [] },
   stat: {
     short: 'display file status',
@@ -166,7 +172,7 @@ function parseCount(cmd, v) {
   return { n: parseInt(m[2], 10), plus: m[1] === '+' }
 }
 
-function headTail(cmd, sh, args) {
+function headTail(cmd, sh, args, stdin) {
   let n = 10
   let plus = false
   let follow = false
@@ -189,7 +195,14 @@ function headTail(cmd, sh, args) {
       plus = r.plus
     }
   }
-  if (!files.length) return err(`${cmd}: give it a file name, for example: ${cmd} notes.txt`)
+  if (!files.length) {
+    if (stdin === null) return err(`${cmd}: give it a file name, for example: ${cmd} notes.txt`)
+    const out = []
+    if (cmd === 'head') out.push(...stdin.slice(0, n))
+    else if (plus) out.push(...stdin.slice(Math.max(0, n - 1)))
+    else if (n > 0) out.push(...stdin.slice(-n))
+    return { out }
+  }
   const out = []
   files.forEach((a) => {
     const node = getNode(sh.fs, absOf(sh, a))
@@ -644,36 +657,70 @@ function unzipCommand(sh, args) {
 /* ---------- the command table ---------- */
 
 export const fileCommands = {
-  cat: (sh, args) => {
+  cat: (sh, args, stdin) => {
     const p = parseFlags('cat', args, 'n', { '--number': 'n' })
     if (p.error) return err(...p.error)
-    if (!p.rest.length) return err('cat: give it a file name, for example: cat notes.txt')
+    if (!p.rest.length && stdin === null) return err('cat: give it a file name, for example: cat notes.txt')
     const out = []
     let n = 0
+    const emit = (lines) => {
+      for (const line of lines) out.push(p.flags.has('n') ? `${String(++n).padStart(6)}\t${line}` : line)
+    }
+    if (!p.rest.length) {
+      emit(stdin)
+      return { out }
+    }
     for (const a of p.rest) {
       const node = getNode(sh.fs, absOf(sh, a))
       if (!node) out.push(`cat: ${a}: No such file or directory`)
       else if (node.type === 'dir') out.push(`cat: ${a}: Is a directory`)
       else if (node.binary) out.push(`cat: ${a}: binary file (contents not shown here)`)
       else {
-        for (const line of linesOf(node)) out.push(p.flags.has('n') ? `${String(++n).padStart(6)}\t${line}` : line)
+        emit(linesOf(node))
         if (node.sample) out.push(`[practice shell: only the first ${linesOf(node).length} of this file's ${node.lines} lines are shown]`)
       }
     }
     return { out }
   },
 
-  head: (sh, args) => headTail('head', sh, args),
-  tail: (sh, args) => headTail('tail', sh, args),
+  head: (sh, args, stdin) => headTail('head', sh, args, stdin),
+  tail: (sh, args, stdin) => headTail('tail', sh, args, stdin),
 
-  wc: (sh, args) => {
+  sort: (sh, args, stdin) => {
+    const p = parseFlags('sort', args, '')
+    if (p.error) return err(...p.error)
+    let lines
+    if (p.rest.length) {
+      lines = []
+      for (const a of p.rest) {
+        const node = getNode(sh.fs, absOf(sh, a))
+        if (!node) return err(`sort: cannot read: ${a}: No such file or directory`)
+        if (node.type === 'dir') return err(`sort: read failed: ${a}: Is a directory`)
+        lines.push(...linesOf(node))
+      }
+    } else if (stdin !== null) {
+      lines = stdin
+    } else {
+      return err('sort: give it a file name, for example: sort notes.txt')
+    }
+    return { out: [...lines].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)) }
+  },
+
+  wc: (sh, args, stdin) => {
     const p = parseFlags('wc', args, 'lwcm', { '--lines': 'l', '--words': 'w', '--bytes': 'c' })
     if (p.error) return err(...p.error)
-    if (!p.rest.length) return err('wc: give it a file name, for example: wc notes.txt')
     const f = p.flags
     const none = !f.has('l') && !f.has('w') && !f.has('c') && !f.has('m')
     const cols = [none || f.has('l') ? 'lines' : null, none || f.has('w') ? 'words' : null, none || f.has('c') || f.has('m') ? 'bytes' : null].filter(Boolean)
     const out = []
+    if (!p.rest.length) {
+      if (stdin === null) return err('wc: give it a file name, for example: wc notes.txt')
+      const text = stdin.length ? stdin.join('\n') + '\n' : ''
+      const row = countsOf({ content: text, size: text.length })
+      const w = cols.length === 1 ? 1 : String(row.bytes).length
+      out.push(cols.map((c) => String(row[c]).padStart(w)).join(' '))
+      return { out }
+    }
     const rows = []
     for (const a of p.rest) {
       const node = getNode(sh.fs, absOf(sh, a))

@@ -4,7 +4,7 @@ import {
 import { canWrite, clsOf, fmtDate, human, lineText, plural, seg, stamp } from './util'
 import { fileCommands, fileDocs } from './fileops'
 
-const OPERATOR_TEXT = 'This practice shell does not support pipes, chaining or input redirection yet. They arrive in a later lesson. Output redirection with > and >> works.'
+const OPERATOR_TEXT = 'This practice shell does not support that operator yet.'
 
 // an output line is a string, or an array of { t: text, c: colourClass } segments
 
@@ -150,6 +150,20 @@ function tokenize(line, env) {
     if (/\s/.test(ch)) {
       push()
       i++
+      continue
+    }
+    if (ch === '>' && has && !quoted && /^[0-9]+$/.test(cur)) {
+      // a word that is pure digits right up against `>` is a file-descriptor redirect, e.g. 2>
+      const fd = cur
+      cur = ''
+      has = false
+      let op = fd + '>'
+      i++
+      if (line[i] === '>') {
+        op += '>'
+        i++
+      }
+      tokens.push({ text: op, quoted: false, op: true })
       continue
     }
     if ('><|&;'.includes(ch)) {
@@ -479,12 +493,14 @@ const commands = {
   help: () => ({
     out: [
       'Commands available in this practice shell:',
-      '  pwd cd ls tree echo cat less head tail wc file stat',
+      '  pwd cd ls tree echo cat less head tail wc sort file stat',
       '  touch mkdir rmdir cp mv rm ln readlink',
       '  tar gzip gunzip zip unzip',
       '  whoami hostname id uname clear man help',
       '',
       'Redirect output into a file with > (replace) or >> (append).',
+      'Redirect a file in as input with <, and errors out with 2> or 2>>.',
+      'Chain commands with | (pipe), ; (then) and && (then, only if it worked).',
       'Try:  man ls   or   ls --help',
     ],
   }),
@@ -492,33 +508,137 @@ const commands = {
 
 /* ---------- output redirection ---------- */
 
-const ERROR_RE = /^(bash|ls|cat|tree|uname|cd|head|tail|wc|cp|mv|rm|mkdir|rmdir|touch|ln|tar|gzip|gunzip|zip|unzip|stat|file|readlink|less|man|sudo): |: (No such file or directory|Permission denied|Is a directory|Not a directory|File exists|Directory not empty)$|^Try '/
+const ERROR_RE = /^(bash|ls|cat|tree|uname|cd|head|tail|wc|sort|cp|mv|rm|mkdir|rmdir|touch|ln|tar|gzip|gunzip|zip|unzip|stat|file|readlink|less|man|sudo): |: (No such file or directory|Permission denied|Is a directory|Not a directory|File exists|Directory not empty)$|^Try '/
 
-function applyRedirect(sh, rd, res) {
-  const abs = resolve(sh.cwd, rd.path)
+function resolveWriteTarget(sh, path) {
+  const abs = resolve(sh.cwd, path)
   const { dir, name } = splitPath(abs)
   const parent = getNode(sh.fs, dir)
-  if (!parent || parent.type !== 'dir' || !name) return { out: [`bash: ${rd.path}: No such file or directory`], fail: true }
+  if (!parent || parent.type !== 'dir' || !name) return { error: `bash: ${path}: No such file or directory` }
   const raw = parent.children[name]
-  let node = getNode(sh.fs, abs)
-  if (node && node.type === 'dir') return { out: [`bash: ${rd.path}: Is a directory`], fail: true }
-  if (!node && raw && raw.type === 'link') return { out: [`bash: ${rd.path}: No such file or directory`], fail: true }
-  const failed = res.fail ?? (res.out.length > 0 && res.out.every((o) => typeof o === 'string' && ERROR_RE.test(o)))
-  const text = failed ? '' : res.out.map(lineText).join('\n')
-  const body = failed || !res.out.length ? '' : text + '\n'
+  const node = getNode(sh.fs, abs)
+  if (node && node.type === 'dir') return { error: `bash: ${path}: Is a directory` }
+  if (!node && raw && raw.type === 'link') return { error: `bash: ${path}: No such file or directory` }
+  return { parent, name, node }
+}
+
+// writes `body` (already newline-terminated or '') into the redirect target; returns an error string, or null
+function writeBody(sh, rd, target, body) {
   const t = stamp(sh)
+  let { parent, name, node } = target
   if (!node) {
-    if (!canWrite(parent)) return { out: [`bash: ${rd.path}: Permission denied`], fail: true }
+    if (!canWrite(parent)) return `bash: ${rd.path}: Permission denied`
     node = newFile(sh.fs, '', { mtime: t })
     parent.children[name] = node
     parent.mtime = t
   } else if (!canWrite(node)) {
-    return { out: [`bash: ${rd.path}: Permission denied`], fail: true }
+    return `bash: ${rd.path}: Permission denied`
   }
-  node.content = rd.op === '>>' ? node.content + body : body
+  node.content = rd.op.endsWith('>>') ? node.content + body : body
   node.size = node.content.length
   node.mtime = t
+  return null
+}
+
+function applyRedirect(sh, rd, res) {
+  const target = resolveWriteTarget(sh, rd.path)
+  if (target.error) return { out: [target.error], fail: true }
+  const failed = res.fail ?? (res.out.length > 0 && res.out.every((o) => typeof o === 'string' && ERROR_RE.test(o)))
+  const body = failed || !res.out.length ? '' : res.out.map(lineText).join('\n') + '\n'
+  const writeErr = writeBody(sh, rd, target, body)
+  if (writeErr) return { out: [writeErr], fail: true }
   return { out: failed ? res.out : [] }
+}
+
+// `2>` / `2>>`: writes the already-separated error lines; always succeeds unless the target itself is unwritable
+function applyErrRedirect(sh, rd, lines) {
+  const target = resolveWriteTarget(sh, rd.path)
+  if (target.error) return [target.error]
+  const body = lines.length ? lines.map(lineText).join('\n') + '\n' : ''
+  const writeErr = writeBody(sh, rd, target, body)
+  return writeErr ? [writeErr] : null
+}
+
+function linesOfContent(content) {
+  return content === '' ? [] : content.replace(/\n$/, '').split('\n')
+}
+
+// one command between `|`: its own words plus its own <, >, >>, 2>, 2>> redirects
+function parseStage(toks) {
+  let inPath = null
+  let outRedir = null
+  let errRedir = null
+  const words = []
+  for (let i = 0; i < toks.length; i++) {
+    const t = toks[i]
+    if (t.op) {
+      const target = toks[i + 1]
+      if (!target || target.op) return { error: ["bash: syntax error near unexpected token `newline'"] }
+      if (t.text === '<') inPath = target.text
+      else if (t.text === '>' || t.text === '>>') outRedir = { op: t.text, path: target.text }
+      else if (t.text === '2>' || t.text === '2>>') errRedir = { op: t.text, path: target.text }
+      else return { error: [OPERATOR_TEXT] }
+      i++
+    } else words.push(t)
+  }
+  return { words, inPath, outRedir, errRedir }
+}
+
+// a `;`/`&&`-separated statement, itself one or more `|`-separated stages
+function runPipeline(sh, tokens) {
+  const stages = []
+  let cur = []
+  for (const t of tokens) {
+    if (t.op && t.text === '|') {
+      stages.push(cur)
+      cur = []
+    } else cur.push(t)
+  }
+  stages.push(cur)
+
+  let stdin = null
+  let res = { out: [] }
+  for (const stageToks of stages) {
+    const parsed = parseStage(stageToks)
+    if (parsed.error) return { out: parsed.error, fail: true }
+    const { words, inPath, outRedir, errRedir } = parsed
+
+    let effectiveStdin = stdin
+    if (inPath) {
+      const node = getNode(sh.fs, resolve(sh.cwd, inPath))
+      if (!node) return { out: [`bash: ${inPath}: No such file or directory`], fail: true }
+      if (node.type === 'dir') return { out: [`bash: ${inPath}: Is a directory`], fail: true }
+      if (node.binary) return { out: [`bash: ${inPath}: binary file (contents not shown here)`], fail: true }
+      effectiveStdin = linesOfContent(node.content)
+    }
+
+    const args = words.flatMap((t) => (!t.quoted && /[*?]/.test(t.text) ? globExpand(t.text, sh.cwd, sh.fs) : [t.text]))
+    if (!args.length) {
+      res = { out: [] }
+    } else {
+      const [cmd, ...rest] = args
+      const fn = commands[cmd]
+      if (!fn) res = { out: [`bash: ${cmd}: command not found`], fail: true }
+      else if (rest.includes('--help') && docs[cmd] && cmd !== 'echo') res = { out: helpText(cmd) }
+      else res = fn(sh, rest, effectiveStdin)
+    }
+
+    if (errRedir) {
+      const normal = []
+      const errLines = []
+      for (const o of res.out) (typeof o === 'string' && ERROR_RE.test(o) ? errLines : normal).push(o)
+      const writeErr = applyErrRedirect(sh, errRedir, errLines)
+      res = { ...res, out: writeErr ? [...normal, ...writeErr] : normal, fail: false }
+    }
+
+    if (outRedir) {
+      res = applyRedirect(sh, outRedir, res)
+      stdin = []
+    } else {
+      stdin = res.out.map(lineText)
+    }
+  }
+  return res
 }
 
 /* ---------- the shell ---------- */
@@ -535,34 +655,44 @@ export function createShell(fs = createFs()) {
     PATH: '/usr/local/bin:/usr/bin:/bin',
   })
 
+  const ALLOWED_OPS = new Set(['>', '>>', '<', '|', '&&', ';', '2>', '2>>'])
+
   sh.exec = (line) => {
     const trimmed = line.trim()
     if (!trimmed) return { out: [] }
     sh.count++
     const tk = tokenize(trimmed, sh.env())
     if (tk.error) return { out: [`bash: ${tk.error}`] }
-    if (tk.tokens.some((t) => t.op && t.text !== '>' && t.text !== '>>')) return { out: [OPERATOR_TEXT] }
+    if (tk.tokens.some((t) => t.op && !ALLOWED_OPS.has(t.text))) return { out: [OPERATOR_TEXT] }
 
-    let redirect = null
-    const words = []
-    for (let i = 0; i < tk.tokens.length; i++) {
-      const t = tk.tokens[i]
-      if (t.op) {
-        const target = tk.tokens[i + 1]
-        if (!target || target.op) return { out: ["bash: syntax error near unexpected token `newline'"] }
-        redirect = { op: t.text, path: target.text }
-        i++
-      } else words.push(t)
+    // split into `;` / `&&` separated statements, each itself a `|` pipeline
+    const stmts = []
+    const connectors = []
+    let cur = []
+    for (const t of tk.tokens) {
+      if (t.op && (t.text === ';' || t.text === '&&')) {
+        stmts.push(cur)
+        connectors.push(t.text)
+        cur = []
+      } else cur.push(t)
     }
+    stmts.push(cur)
 
-    const args = words.flatMap((t) => (!t.quoted && /[*?]/.test(t.text) ? globExpand(t.text, sh.cwd, sh.fs) : [t.text]))
-    if (!args.length) return redirect ? applyRedirect(sh, redirect, { out: [] }) : { out: [] }
-    const [cmd, ...rest] = args
-    const fn = commands[cmd]
-    if (!fn) return { out: [`bash: ${cmd}: command not found`] }
-    const res =
-      rest.includes('--help') && docs[cmd] && cmd !== 'echo' ? { out: helpText(cmd) } : fn(sh, rest)
-    return redirect ? applyRedirect(sh, redirect, res) : res
+    let out = []
+    let clear = false
+    let prevFailed = false
+    for (let s = 0; s < stmts.length; s++) {
+      if (s > 0 && connectors[s - 1] === '&&' && prevFailed) continue
+      const res = runPipeline(sh, stmts[s])
+      if (res.clear) {
+        out = []
+        clear = true
+        continue
+      }
+      out.push(...res.out)
+      prevFailed = res.fail ?? (res.out.length > 0 && res.out.every((o) => typeof o === 'string' && ERROR_RE.test(o)))
+    }
+    return { out, clear }
   }
 
   sh.complete = (line) => {

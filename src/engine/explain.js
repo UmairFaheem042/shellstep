@@ -34,6 +34,7 @@ export const CMD_HINT = {
   zip: 'make a zip archive',
   unzip: 'open a zip archive',
   sudo: 'run as the administrator',
+  sort: 'sort lines of text',
 }
 
 const BUILTIN = new Set(['cd', 'pwd', 'echo', 'help', 'clear'])
@@ -77,6 +78,7 @@ const KERNEL_TEXT = {
   head: 'asks the kernel to open the file and read the start',
   tail: 'asks the kernel to open the file and read the end',
   wc: 'asks the kernel to read the whole file',
+  sort: 'asks the kernel to read the input',
   file: 'asks the kernel to open the file and look at its first bytes',
   stat: 'asks the kernel for the metadata of the file',
   touch: 'asks the kernel to create the file or update its time',
@@ -103,6 +105,7 @@ const FS_TEXT = {
   head: 'only the first lines are read from disk',
   tail: 'the end of the file is read from disk',
   wc: 'the whole file is read from disk and counted',
+  sort: 'the lines are read, put in order and printed',
   file: 'the first bytes of the file are read from disk',
   stat: 'the inode (the file record) is read from disk',
   touch: 'a new empty file appears on disk',
@@ -119,14 +122,19 @@ const FS_TEXT = {
   unzip: 'the files are written out to disk',
 }
 
-export function parseCommand(line) {
-  const toks = line.match(/"[^"]*"|'[^']*'|>>|>|[^\s>"']+/g) || []
+// tokens for one line: quoted strings, the multi-char operators first, then single-char operators, then plain words
+const TOKEN_RE = /"[^"]*"|'[^']*'|2>>|2>|>>|&&|[<>|;&]|[^\s<>|;&"']+/g
+const SPLIT_OPS = new Set(['|', '&&', ';'])
+
+function parseSegment(toks) {
   const [command, ...rest] = toks
   const cmd = command ?? ''
   const options = []
   const args = []
   const roles = []
   let redirect = null
+  let input = null
+  let errRedirect = null
   let pending = null
   let mode = null
   const isOpt = (t) => t.startsWith('-') && t.length > 1
@@ -145,6 +153,16 @@ export function parseCommand(line) {
       i++
       continue
     }
+    if (t === '2>' || t === '2>>') {
+      errRedirect = { op: t, target: items[i + 1] ?? '' }
+      i++
+      continue
+    }
+    if (t === '<') {
+      input = items[i + 1] ?? ''
+      i++
+      continue
+    }
     if (isOpt(t)) {
       options.push(t)
       if (cmd === 'tar') mode = mode || (t.match(/[cxt]/) || [null])[0]
@@ -155,8 +173,36 @@ export function parseCommand(line) {
       pending = null
     }
   }
-  return { command: cmd, options, args, roles, redirect, mode }
+  return { command: cmd, options, args, roles, redirect, input, errRedirect, mode }
 }
+
+// splits a line on top-level |, && and ; into segments, each parsed on its own.
+// the first segment's fields are also spread at the top level, so single-command
+// lines (almost every lesson step) read exactly as before.
+export function parseCommand(line) {
+  const toks = line.match(TOKEN_RE) || []
+  const groups = []
+  const connectors = []
+  let cur = []
+  for (const t of toks) {
+    if (SPLIT_OPS.has(t)) {
+      groups.push(cur)
+      connectors.push(t)
+      cur = []
+    } else cur.push(t)
+  }
+  groups.push(cur)
+  const segments = groups.map(parseSegment)
+  return { ...segments[0], segments, connectors }
+}
+
+// the furthest a whole line reaches: the deepest any of its segments goes
+function lineReach(parts) {
+  return Math.max(...parts.segments.map((s) => reachFor(s.command, !!s.redirect || !!s.input || !!s.errRedirect)))
+}
+
+const joinSegments = (segments, connectors) =>
+  segments.map((s, i) => (i ? ` ${connectors[i - 1]} ` : '') + s.command).join('')
 
 // how far along terminal(0) > shell(1) > kernel(2) > filesystem(3) a command travels
 export function reachFor(cmd, redirect = false) {
@@ -210,33 +256,50 @@ export function argHint(cmd, arg, role = null, parts = null) {
 }
 
 export function hopCaption(cmd, nodeId, parts = null) {
+  const multi = parts && parts.segments && parts.segments.length > 1
+  const hasPipe = multi && parts.connectors.includes('|')
+  const last = multi ? parts.segments[parts.segments.length - 1] : null
+
   if (nodeId === 'shell') {
+    if (multi) return `bash runs each part in turn: ${joinSegments(parts.segments, parts.connectors)}`
     if (!CMD_HINT[cmd]) return `bash searches your PATH for "${cmd}" and finds nothing`
     return BUILTIN.has(cmd)
       ? `${cmd} is built into bash, so the shell runs it itself`
       : `bash finds the ${cmd} program and starts it`
   }
-  if (nodeId === 'kernel') return KERNEL_TEXT[cmd] ?? 'the program asks the kernel for help'
+  if (nodeId === 'kernel') {
+    if (hasPipe) return 'the kernel copies bytes straight from one program into the next: no file is involved'
+    if (multi) return KERNEL_TEXT[last.command] ?? 'each program asks the kernel for help in turn'
+    return KERNEL_TEXT[cmd] ?? 'the program asks the kernel for help'
+  }
   if (parts && parts.redirect && cmd === 'echo') return 'the text is written into the file instead of the screen'
   if (cmd === 'ln') return parts && parts.options.some((o) => o.includes('s'))
     ? 'a tiny new file is written that holds only a path'
     : 'a second name is added for the same inode: no data is copied'
   if (cmd === 'cp' && parts && parts.options.some((o) => /r|R/.test(o))) return 'every file inside is copied to a new place on disk'
   if (cmd === 'rm' && parts && parts.options.some((o) => /r|R/.test(o))) return 'the folder and everything inside it is removed from disk'
+  if (multi) return FS_TEXT[last.command] ?? 'the last command in the line produces the result'
   return FS_TEXT[cmd] ?? 'data is read from disk'
 }
 
-// The timeline of one step: a flat list of phases, each lasting `ms` at 1x speed
+// The timeline of one step: a flat list of phases, each lasting `ms` at 1x speed.
+// A line with |, && or ; builds up chips for each segment in turn (with a connector
+// phase between them), then takes one combined trip to the shell/kernel/filesystem.
 export function buildPlan(cmds, idleMs = 1800) {
   const plan = []
   cmds.forEach((c, j) => {
     const p = parseCommand(c)
-    plan.push({ kind: 'cmd', j, ms: 700 })
-    p.options.forEach((_, k) => plan.push({ kind: 'opt', j, k, ms: 600 }))
-    p.args.forEach((_, k) => plan.push({ kind: 'arg', j, k, ms: 600 }))
-    if (p.redirect) plan.push({ kind: 'redir', j, ms: 600 })
+    p.segments.forEach((seg, si) => {
+      if (si > 0) plan.push({ kind: 'op', j, si, op: p.connectors[si - 1], ms: 500 })
+      plan.push({ kind: 'cmd', j, si, ms: 700 })
+      seg.options.forEach((_, k) => plan.push({ kind: 'opt', j, si, k, ms: 600 }))
+      seg.args.forEach((_, k) => plan.push({ kind: 'arg', j, si, k, ms: 600 }))
+      if (seg.input) plan.push({ kind: 'input', j, si, ms: 600 })
+      if (seg.redirect) plan.push({ kind: 'redir', j, si, ms: 600 })
+      if (seg.errRedirect) plan.push({ kind: 'redir', j, si, ms: 600 })
+    })
     plan.push({ kind: 'enter', j, ms: 550 })
-    for (let h = 1; h <= reachFor(p.command, !!p.redirect); h++) plan.push({ kind: 'hop', j, node: h, ms: 650 })
+    for (let h = 1; h <= lineReach(p); h++) plan.push({ kind: 'hop', j, node: h, ms: 650 })
     plan.push({ kind: 'back', j, ms: 700 })
     plan.push({ kind: 'out', j, ms: 700 })
   })
@@ -263,7 +326,7 @@ export function deriveView(plan, idx, cmds, speed) {
   }
   const view = {
     phase, j, entered, outputs, parts: null,
-    cmdShown: false, optsShown: 0, argsShown: 0, redirShown: false,
+    segViews: [],
     reach: -1, maxNode: 0, activeNode: -1,
     packet: { visible: false, node: 0, kind: 'cmd', ms: 250, text: '' },
     done: phase.kind === 'done',
@@ -272,7 +335,8 @@ export function deriveView(plan, idx, cmds, speed) {
 
   const parts = parseCommand(cmds[j])
   view.parts = parts
-  view.reach = reachFor(parts.command, !!parts.redirect)
+  view.reach = lineReach(parts)
+  view.segViews = parts.segments.map(() => ({ cmdShown: false, optsShown: 0, argsShown: 0, redirShown: false, inputShown: false, opShown: false }))
 
   let entering = false
   let finished = false
@@ -281,10 +345,13 @@ export function deriveView(plan, idx, cmds, speed) {
   for (let i = 0; i <= idx; i++) {
     const p = plan[i]
     if (p.j !== j) continue
-    if (p.kind === 'cmd') view.cmdShown = true
-    else if (p.kind === 'opt') view.optsShown++
-    else if (p.kind === 'arg') view.argsShown++
-    else if (p.kind === 'redir') view.redirShown = true
+    const sv = view.segViews[p.si ?? 0]
+    if (p.kind === 'cmd') sv.cmdShown = true
+    else if (p.kind === 'opt') sv.optsShown++
+    else if (p.kind === 'arg') sv.argsShown++
+    else if (p.kind === 'redir') sv.redirShown = true
+    else if (p.kind === 'input') sv.inputShown = true
+    else if (p.kind === 'op') sv.opShown = true
     else if (p.kind === 'enter') {
       entering = true
       node = 0
@@ -316,15 +383,25 @@ export function progressFrac(plan, idx) {
   return upto / total
 }
 
-const ERROR_LINE = /^(bash|ls|cat|tree|uname|cd|head|tail|wc|cp|mv|rm|mkdir|rmdir|touch|ln|tar|gzip|gunzip|zip|unzip|stat|file|readlink|less|man|sudo): |: (No such file or directory|Permission denied|Is a directory|Not a directory|File exists|Directory not empty)$|^No manual entry|^\s*zip (error|warning)/
+const ERROR_LINE = /^(bash|ls|cat|tree|uname|cd|head|tail|wc|sort|cp|mv|rm|mkdir|rmdir|touch|ln|tar|gzip|gunzip|zip|unzip|stat|file|readlink|less|man|sudo): |: (No such file or directory|Permission denied|Is a directory|Not a directory|File exists|Directory not empty)$|^No manual entry|^\s*zip (error|warning)/
 export const isErrorLine = (line) => typeof line === 'string' && ERROR_LINE.test(line)
+
+const OP_CAPTION = {
+  '|': "A pipe sends this command's output straight into the next command",
+  '&&': 'This only runs if the command before it just succeeded',
+  ';': 'A semicolon just means: run this next, either way',
+}
 
 export function captionFor(view, isErr) {
   const k = view.phase.kind
-  const cmd = view.parts?.command
-  if (k === 'cmd') return 'The command: which program to run'
+  const si = view.phase.si ?? 0
+  const seg = view.parts?.segments?.[si]
+  const cmd = seg?.command ?? view.parts?.command
+  if (k === 'op') return OP_CAPTION[view.phase.op] ?? 'Connects this command to the next one'
+  if (k === 'cmd') return si > 0 ? 'The next command in the line' : 'The command: which program to run'
   if (k === 'opt') return 'An option starts with a dash and switches a behaviour on'
   if (k === 'arg') return 'An argument says what the command works on'
+  if (k === 'input') return 'A redirect feeds a file in as input, instead of typing it'
   if (k === 'redir') return 'A redirect sends the output into a file instead of the screen'
   if (k === 'enter') return 'Enter sends the whole line to the shell'
   if (k === 'hop') return hopCaption(cmd, NODE_IDS[view.phase.node], view.parts)
