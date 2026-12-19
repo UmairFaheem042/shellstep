@@ -1,0 +1,123 @@
+export default {
+  statLabels: ['ARCHIVE', 'SIZE', 'KIND'],
+  suggestions: [
+    'tar -cvf webapp.tar projects/webapp',
+    'tar -tf webapp.tar',
+    'tar -czf site.tar.gz projects/webapp',
+    'tar -xzf site.tar.gz -C /tmp',
+    'tar -tzf Downloads/setup.tar.gz',
+    'zip -r docs.zip Documents',
+    'unzip -l docs.zip',
+    'ls -lh',
+  ],
+  steps: [
+    {
+      label: 'The question',
+      badge: 'PROBLEM',
+      title: 'How do I send a whole folder?',
+      body: [
+        'You need to back up a project or send it to someone. Hundreds of loose files are slow to transfer and easy to lose.',
+        'Two separate ideas solve this. An archive bundles many files into one. Compression makes bytes smaller.',
+      ],
+      keyIdea: 'Archive = bundle. Compression = shrink. They are different steps, and tools often do both.',
+      terminal: [],
+    },
+    {
+      label: 'Bundle',
+      badge: 'COMMAND',
+      title: 'Bundle files with tar',
+      body: [
+        'tar -cvf name.tar folder creates an archive. c means create, v prints each file as it goes, and f says "the next word is the archive file name".',
+        'A plain .tar is only a bundle. It is not smaller: tar pads it up to blocks of 10 KB.',
+      ],
+      keyIdea: 'tar bundles, it does not shrink. Remember f comes last, right before the file name.',
+      stats: { ARCHIVE: 'webapp.tar', SIZE: '10 KB', KIND: 'bundle' },
+      terminal: [{ cmd: 'tar -cvf webapp.tar projects/webapp' }, { cmd: 'ls -l webapp.tar' }],
+    },
+    {
+      label: 'Peek',
+      badge: 'COMMAND',
+      title: 'Look inside before you extract',
+      body: [
+        'tar -tf lists what is in an archive without unpacking anything. Add v for sizes, owners and dates.',
+        'Always peek at an archive from someone else: it tells you whether it will extract into one folder or spill files all over the place.',
+      ],
+      keyIdea: 't = table of contents.',
+      terminal: [{ cmd: 'tar -tf webapp.tar' }, { cmd: 'tar -tvf webapp.tar' }],
+    },
+    {
+      label: 'Compress',
+      badge: 'COMMAND',
+      title: 'Shrink a file with gzip',
+      body: [
+        'gzip compresses one file. By default it replaces the original with file.gz. -k keeps the original and -v shows how much was saved.',
+        'Logs are repetitive, so they shrink a lot: 3.6 MB becomes about 295 KB here. Photos and PDFs are already compressed and barely change.',
+      ],
+      keyIdea: 'gzip does one file and never bundles. gunzip reverses it.',
+      stats: { ARCHIVE: 'access.log.gz', SIZE: '295 KB', KIND: 'compressed (92%)' },
+      terminal: [{ cmd: 'cp /var/log/nginx/access.log .' }, { cmd: 'gzip -kv access.log' }, { cmd: 'ls -lh access.log*' }],
+    },
+    {
+      label: 'Both at once',
+      badge: 'COMMAND',
+      title: 'tar -czf: bundle and shrink',
+      body: [
+        'Add z and tar sends the bundle through gzip in one go. The convention is to name the result .tar.gz (or .tgz) so everybody knows what it is.',
+        'The same project is now about 470 bytes instead of 10 KB.',
+      ],
+      keyIdea: 'c z f: create, gzip, file. This is the command you will type most.',
+      stats: { ARCHIVE: 'site.tar.gz', SIZE: '471 B', KIND: 'bundle + compressed' },
+      terminal: [{ cmd: 'tar -czf site.tar.gz projects/webapp' }, { cmd: 'ls -l site.tar.gz' }],
+    },
+    {
+      label: 'Extract',
+      badge: 'COMMAND',
+      title: 'Unpack with tar -x',
+      body: [
+        'tar -xzf site.tar.gz extracts into the current folder. -C restore says "go to that folder first", so the files land there instead.',
+        'The z is optional when reading: modern tar recognises gzip on its own. Existing files with the same name are overwritten.',
+      ],
+      keyIdea: 'x = extract, -C = where to put it.',
+      stats: { KIND: 'extracted' },
+      terminal: [{ cmd: 'mkdir restore' }, { cmd: 'tar -xzf site.tar.gz -C restore' }, { cmd: 'tree -a restore' }],
+    },
+    {
+      label: 'Downloads',
+      badge: 'COMMAND',
+      title: 'An archive someone sent you',
+      body: [
+        'Downloads/setup.tar.gz is a typical download. Peek with -tzf first, then extract. This one contains a single setup/ folder, so it will not make a mess.',
+        'Extracting into /tmp is a good habit for software you are only trying out.',
+      ],
+      keyIdea: 'Peek, then extract somewhere harmless.',
+      terminal: [
+        { cmd: 'tar -tzf Downloads/setup.tar.gz' },
+        { cmd: 'tar -xzvf Downloads/setup.tar.gz -C /tmp' },
+        { cmd: 'ls /tmp/setup' },
+      ],
+    },
+    {
+      label: 'Zip',
+      badge: 'COMMAND',
+      title: 'zip and unzip for everyone else',
+      body: [
+        'Windows and macOS open .zip natively, so zip is what you use to share with people who do not live in a terminal. -r means include folder contents. Unlike tar, each file is compressed on its own.',
+        'unzip -l lists, and unzip -d chooses the destination folder.',
+      ],
+      keyIdea: 'tar.gz for Linux to Linux. zip for everyone.',
+      stats: { ARCHIVE: 'docs.zip', SIZE: '199 KB', KIND: 'zip' },
+      terminal: [{ cmd: 'zip -r docs.zip Documents' }, { cmd: 'unzip -l docs.zip' }, { cmd: 'unzip docs.zip -d docs-copy' }],
+    },
+    {
+      label: 'Recap',
+      badge: 'RECAP',
+      title: 'What you can do now',
+      body: [
+        'tar -cvf bundles, -tf lists, -xf extracts. Add z for gzip. gzip and gunzip handle single files. zip and unzip handle the format everybody can open.',
+        'That completes the Working with Files module.',
+      ],
+      keyIdea: 'Next up: finding text inside files with grep.',
+      terminal: [],
+    },
+  ],
+}

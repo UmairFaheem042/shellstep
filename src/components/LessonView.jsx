@@ -7,7 +7,7 @@ import {
 import { getModuleOf, nextLesson } from '../data/course'
 import { createShell, simulate } from '../engine/shell'
 import { toDisplay } from '../engine/fs'
-import { buildPlan, captionFor, deriveView, progressFrac, recapChips } from '../engine/explain'
+import { buildPlan, captionFor, deriveView, isErrorLine, progressFrac, recapChips } from '../engine/explain'
 import useLocalStorage from '../hooks/useLocalStorage'
 import Terminal from './Terminal'
 import TryTerminal from './TryTerminal'
@@ -163,6 +163,8 @@ export default function LessonView({ lesson, progress, setProgress }) {
   const sim = useMemo(() => simulate(lesson.steps, step), [lesson.steps, step])
   const view = useMemo(() => deriveView(plan, idx, stepCmds, speed), [plan, idx, stepCmds, speed])
   const recap = useMemo(() => recapChips(lesson.steps), [lesson.steps])
+  // the file tree shows the filesystem after the commands that have already finished
+  const treeSim = useMemo(() => simulate(lesson.steps, step, view.outputs), [lesson.steps, step, view.outputs])
 
   const stepLines = sim.lines.filter((l) => l.stepIndex === step)
   const visibleLines = sim.lines
@@ -174,7 +176,7 @@ export default function LessonView({ lesson, progress, setProgress }) {
   const treeCwd = view.outputs === 0 ? sim.startCwd : stepLines[view.outputs - 1].cwdAfter
 
   const firstOut = stepLines[view.j]?.out?.[0]
-  const isErr = typeof firstOut === 'string' && /^(bash|ls|cat|tree|uname|cd):|^No manual entry/.test(firstOut)
+  const isErr = isErrorLine(firstOut)
   const caption =
     kind === 'idle'
       ? 'This step is a concept: read the explanation on the right'
@@ -302,7 +304,7 @@ export default function LessonView({ lesson, progress, setProgress }) {
 
               <div className="stage-body">
                 <FileTree
-                  root={mode === 'watch' ? sim.fs : shell.fs}
+                  root={mode === 'watch' ? treeSim.fs : shell.fs}
                   cwd={mode === 'watch' ? treeCwd : shell.cwd}
                 />
                 {mode === 'watch' ? (

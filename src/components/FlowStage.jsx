@@ -42,8 +42,23 @@ export default function FlowStage({ kind, view, isErr, caption, recap, speed, pa
               <Chip key={`${view.j}-o${i}`} kind="opt" label="option" text={o} hint={optionHint(parts.command, o)} />
             ))}
             {parts.args.slice(0, view.argsShown).map((a, i) => (
-              <Chip key={`${view.j}-a${i}`} kind="arg" label="argument" text={a} hint={argHint(parts.command, a)} />
+              <Chip
+                key={`${view.j}-a${i}`}
+                kind="arg"
+                label="argument"
+                text={a}
+                hint={argHint(parts.command, a, parts.roles[i], parts)}
+              />
             ))}
+            {view.redirShown && parts.redirect && (
+              <Chip
+                key={`${view.j}-r`}
+                kind="redir"
+                label="redirect"
+                text={`${parts.redirect.op} ${parts.redirect.target}`}
+                hint={parts.redirect.op === '>>' ? 'add the output to the end of the file' : 'write the output into the file'}
+              />
+            )}
           </div>
         )}
 
@@ -70,7 +85,7 @@ export default function FlowStage({ kind, view, isErr, caption, recap, speed, pa
             className={'packet' + (pk.kind === 'out' ? (isErr ? ' err' : ' out') : '')}
             style={{ left: colX(pk.node), transitionDuration: `${pk.ms}ms` }}
           >
-            {pk.kind === 'out' ? (isErr ? 'error' : 'output') : pk.text}
+            {pk.kind === 'out' ? (isErr ? 'error' : 'result') : pk.text}
           </div>
         )}
       </div>

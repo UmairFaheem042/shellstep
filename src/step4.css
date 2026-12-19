@@ -1,0 +1,52 @@
+/* ---------- Step 4: links, archives, redirects, new scenes ---------- */
+
+/* terminal colours */
+.c-link { color: #5fd3d3; font-weight: 700; }
+.c-broken { color: #ff6b5e; font-weight: 700; }
+.c-arch { color: #e5655a; font-weight: 700; }
+
+/* the redirect chip in the command builder */
+.cmd-chip.redir { background: #fbe9c8; }
+:root[data-theme='dark'] .cmd-chip.redir { background: #4a3a1c; }
+
+/* file tree extras */
+.tree-target { margin-left: 4px; font-size: 10px; color: var(--muted); }
+.tree-row.broken { color: var(--red-ink); }
+.new-tag { margin-left: 6px; padding: 0 6px; border: 1px solid #3f8f4f; border-radius: 99px; background: var(--green); font-size: 9px; letter-spacing: 0.04em; }
+
+/* reading-files scene: a long document scrolling past a small window */
+.doc-win { width: 260px; overflow: hidden; border: 1.5px solid var(--ink); border-radius: 12px; background: var(--paper); box-shadow: var(--shadow); }
+.doc-title { padding: 5px 12px; border-bottom: 1px solid var(--line); background: var(--bg); font-size: 11px; }
+.doc-view { height: 120px; overflow: hidden; padding: 8px 12px 0; }
+.doc-lines { display: flex; flex-direction: column; gap: 6px; padding-bottom: 6px; animation: docscroll calc(8s / var(--speed)) linear infinite; }
+.doc-lines i { display: block; height: 6px; border-radius: 3px; background: var(--line); }
+@keyframes docscroll { from { transform: translateY(0); } to { transform: translateY(-50%); } }
+
+/* managing-files scene: files drifting around untidily */
+.messy { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; width: 300px; }
+.mess-tile { padding: 5px 10px; border: 1.5px solid var(--ink); border-radius: 8px; background: var(--paper); font-size: 12px; transform: rotate(var(--r)); animation: drift calc(3s / var(--speed)) ease-in-out infinite; }
+@keyframes drift {
+  0%, 100% { transform: translate(0, 0) rotate(var(--r)); }
+  50% { transform: translate(6px, -5px) rotate(calc(var(--r) * -1)); }
+}
+
+/* links scene: two names pointing at one unknown thing */
+.names-col { display: flex; flex-direction: column; gap: 14px; }
+.name-tag { padding: 6px 14px; border: 1.5px solid var(--ink); border-radius: 10px; background: var(--green); box-shadow: var(--shadow); font-weight: 700; }
+.name-tag.b { background: var(--blue); }
+.arrows { display: flex; flex-direction: column; gap: 30px; }
+.arrows span { position: relative; display: block; width: 70px; border-top: 2px dashed var(--ink); animation: pulse-op calc(1.6s / var(--speed)) ease-in-out infinite; }
+.arrows span::after { content: '▶'; position: absolute; right: -8px; top: -10px; font-size: 12px; }
+.data-card { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; width: 120px; padding: 10px 12px; border: 1.5px solid var(--ink); border-radius: 12px; background: var(--paper); box-shadow: var(--shadow); }
+.data-title { font-size: 10px; letter-spacing: 0.06em; color: var(--muted); }
+.data-card i { display: block; width: 100%; height: 6px; border-radius: 3px; background: var(--line); }
+.data-card b { align-self: center; font-size: 22px; }
+@keyframes pulse-op { 0%, 100% { opacity: 0.35; } 50% { opacity: 1; } }
+
+/* archives scene: many loose files, one unknown parcel */
+.pile { display: grid; grid-template-columns: repeat(3, auto); gap: 6px; }
+.pile-file { padding: 3px 9px; border: 1.5px solid var(--ink); border-radius: 7px; background: var(--paper); font-size: 11px; animation: jiggle calc(1.6s / var(--speed)) ease-in-out infinite; }
+@keyframes jiggle { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-4px); } }
+.big-arrow { font-size: 30px; font-weight: 700; }
+.parcel { display: flex; flex-direction: column; align-items: center; gap: 6px; font-size: 11px; color: var(--muted); }
+.parcel-box { display: grid; place-items: center; width: 74px; height: 62px; border: 2px solid var(--ink); border-radius: 10px; background: var(--purple); box-shadow: var(--shadow); color: var(--ink); font-size: 26px; font-weight: 700; animation: qbounce calc(1.4s / var(--speed)) ease-in-out infinite; }

@@ -1,5 +1,6 @@
 import introduction from "./lessons/introduction-to-linux";
 import listing from "./lessons/listing-files";
+import step4 from "./lessons/step4";
 
 const raw = [
   {
@@ -352,6 +353,7 @@ export const modules = raw.map((m) => ({
     learn: [],
     statLabels: [],
     ...l,
+    ...(step4[l.id] ?? {}),
   })),
 }));
 

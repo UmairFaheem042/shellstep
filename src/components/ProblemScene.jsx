@@ -5,12 +5,20 @@ const SCENES = {
   'introduction-to-linux': 'system',
   'paths-and-navigation': 'lost',
   'listing-files': 'hidden',
+  'reading-files': 'reading',
+  'managing-files': 'messy',
+  links: 'links',
+  'archives-and-compression': 'parcel',
 }
 
 const CAPTIONS = {
   system: 'You are at a prompt, but what is actually behind it?',
   lost: 'Every command runs from somewhere. Which directory is this?',
   hidden: 'ls shows some names, but is that everything?',
+  reading: 'A log with 48,210 lines. Dumping it all on the screen would be a flood.',
+  messy: 'Files pile up. You need to create, copy, move and delete them on purpose.',
+  links: 'Two names, one file? Or two copies? And what if one name disappears?',
+  parcel: 'Sending hundreds of files one by one is slow. How do you send one smaller thing?',
   question: 'There is a problem to solve. Step through the lesson to solve it.',
 }
 
@@ -109,6 +117,89 @@ function HiddenScene() {
   )
 }
 
+function ReadingScene() {
+  const widths = [92, 64, 80, 48, 88, 70, 56, 84, 60, 76, 90, 52, 68, 82, 58, 74]
+  return (
+    <>
+      <div className="doc-win">
+        <div className="doc-title">access.log</div>
+        <div className="doc-view">
+          <div className="doc-lines">
+            {[...widths, ...widths].map((w, i) => (
+              <i key={i} style={{ width: `${w}%` }} />
+            ))}
+          </div>
+        </div>
+      </div>
+      <div className="scene-badge">
+        <span>LINES</span>
+        <b>48,210</b>
+        <span>SIZE</span>
+        <b>3.6 MB</b>
+      </div>
+    </>
+  )
+}
+
+function MessyScene() {
+  const names = ['draft.txt', 'old copy', 'notes (2)', 'img1.jpg', 'tmp', 'report', 'final?', 'backup']
+  return (
+    <>
+      <div className="messy">
+        {names.map((n, i) => (
+          <div className="mess-tile" key={n} style={{ animationDelay: `${i * 0.35}s`, '--r': `${(i % 4) * 4 - 6}deg` }}>
+            {n}
+          </div>
+        ))}
+      </div>
+      <div className="scene-badge">
+        <span>ORGANISED</span>
+        <b className="blink">NO</b>
+      </div>
+    </>
+  )
+}
+
+function LinksScene() {
+  return (
+    <>
+      <div className="names-col">
+        <div className="name-tag a">notes.txt</div>
+        <div className="name-tag b">backup.txt</div>
+      </div>
+      <div className="arrows">
+        <span />
+        <span />
+      </div>
+      <div className="data-card">
+        <div className="data-title">data on disk</div>
+        <i /> <i /> <i />
+        <b className="blink">?</b>
+      </div>
+    </>
+  )
+}
+
+function ParcelScene() {
+  const files = ['a.txt', 'b.txt', 'c.jpg', 'd.pdf', 'e.log', 'f.md', 'g.js', 'h.csv', 'i.png']
+  return (
+    <>
+      <div className="pile">
+        {files.map((n, i) => (
+          <div className="pile-file" key={n} style={{ animationDelay: `${i * 0.2}s` }}>
+            {n}
+          </div>
+        ))}
+      </div>
+      <div className="big-arrow">→</div>
+      <div className="parcel">
+        <div className="parcel-box">?</div>
+        <span>one smaller file</span>
+      </div>
+    </>
+  )
+}
+
 export default function ProblemScene({ lessonId, speed, paused }) {
   const scene = SCENES[lessonId] ?? 'question'
   return (
@@ -116,6 +207,10 @@ export default function ProblemScene({ lessonId, speed, paused }) {
       {scene === 'system' && <SystemScene />}
       {scene === 'lost' && <LostScene />}
       {scene === 'hidden' && <HiddenScene />}
+      {scene === 'reading' && <ReadingScene />}
+      {scene === 'messy' && <MessyScene />}
+      {scene === 'links' && <LinksScene />}
+      {scene === 'parcel' && <ParcelScene />}
       {scene === 'question' && <div className="q-big">?</div>}
       <div className="scene-cap">{CAPTIONS[scene]}</div>
     </div>

@@ -1,7 +1,5 @@
 export const HOME = '/home/dev'
 
-const MONTHS_UNUSED = null // (dates are formatted in shell.js)
-
 export const cmpName = (a, b) => {
   const ha = a.startsWith('.')
   const hb = b.startsWith('.')
@@ -34,8 +32,49 @@ const f = (content = '', o = {}) => ({
 const R = { owner: 'root', group: 'root' }
 const bin = (size) => f('', { ...R, mode: 'rwxr-xr-x', size, binary: true })
 
+const APP_LOG = [
+  '2026-12-14 08:00:01 INFO  server started on port 8080',
+  '2026-12-14 08:00:02 INFO  connected to database',
+  '2026-12-14 08:05:13 INFO  GET /api/users 200 12ms',
+  '2026-12-14 08:05:44 INFO  GET /api/orders 200 31ms',
+  '2026-12-14 08:12:09 WARN  slow query: orders took 1480ms',
+  '2026-12-14 08:20:31 INFO  POST /api/login 200 45ms',
+  '2026-12-14 08:31:57 ERROR payment service timeout after 5000ms',
+  '2026-12-14 08:32:02 INFO  retrying payment request (1/3)',
+  '2026-12-14 08:32:04 INFO  payment request succeeded',
+  '2026-12-14 08:45:18 INFO  GET /api/users 200 9ms',
+  '2026-12-14 09:02:40 WARN  disk usage at 81%',
+  '2026-12-14 09:10:05 INFO  GET /health 200 2ms',
+].join('\n') + '\n'
+
+const ACCESS_SAMPLE = [
+  '10.0.0.5 - - [14/Dec/2026:08:00:01 +0000] "GET / HTTP/1.1" 200 612',
+  '10.0.0.5 - - [14/Dec/2026:08:00:01 +0000] "GET /app.css HTTP/1.1" 200 4096',
+  '10.0.0.9 - - [14/Dec/2026:08:00:03 +0000] "GET /api/users HTTP/1.1" 200 1530',
+  '10.0.0.7 - - [14/Dec/2026:08:00:04 +0000] "POST /api/login HTTP/1.1" 200 88',
+  '10.0.0.9 - - [14/Dec/2026:08:00:06 +0000] "GET /missing HTTP/1.1" 404 153',
+].join('\n') + '\n'
+
+const SETUP_ITEMS = () => [
+  { path: 'setup/', node: d({}, { mtime: '2026-12-09 17:40' }) },
+  { path: 'setup/README.txt', node: f('Run install.sh to set up the app.\n', { mtime: '2026-12-09 17:38' }) },
+  { path: 'setup/config/', node: d({}, { mtime: '2026-12-09 17:39' }) },
+  { path: 'setup/config/app.conf', node: f('port=8080\nmode=production\n', { mtime: '2026-12-09 17:39' }) },
+  { path: 'setup/install.sh', node: f('#!/bin/bash\necho installing\n', { mode: 'rwxr-xr-x', mtime: '2026-12-09 17:40' }) },
+]
+
+function assignInos(root) {
+  let n = 131100
+  const walk = (node) => {
+    if (node.ino === undefined) node.ino = n++
+    if (node.type === 'dir') for (const k of Object.keys(node.children)) walk(node.children[k])
+  }
+  walk(root)
+  root.nextIno = n
+}
+
 export function createFs() {
-  return d(
+  const root = d(
     {
       bin: d({ bash: bin(1446024), cat: bin(35000), ls: bin(138208), pwd: bin(35000) }, R),
       boot: d({ vmlinuz: f('', { ...R, size: 14500000, binary: true }) }, R),
@@ -73,12 +112,18 @@ export function createFs() {
               {
                 'photo.jpg': f('', { size: 2516582, binary: true, mtime: '2026-12-05 14:20' }),
                 'report.pdf': f('', { size: 1153433, binary: true, mtime: '2026-12-08 11:05' }),
-                'setup.tar.gz': f('', { size: 5242880, binary: true, mtime: '2026-12-09 17:45' }),
+                'setup.tar.gz': f('', {
+                  size: 5242880,
+                  binary: true,
+                  mtime: '2026-12-09 17:45',
+                  archive: { kind: 'tar', gz: true, items: SETUP_ITEMS() },
+                }),
               },
               { mtime: '2026-12-09 17:45' }
             ),
             'notes.txt': f('Linux notes\n- pwd shows where you are\n- cd changes directory\n- ls lists files\n', {
               mtime: '2026-12-12 21:10',
+              ino: 131075,
             }),
             projects: d(
               {
@@ -121,10 +166,18 @@ export function createFs() {
         {
           log: d(
             {
+              'app.log': f(APP_LOG, { ...R, mtime: '2026-12-14 09:10' }),
               'auth.log': f('Dec 12 09:01:11 linux sshd[812]: Accepted publickey for dev\n', R),
               nginx: d(
                 {
-                  'access.log': f('127.0.0.1 - - "GET / HTTP/1.1" 200 612\n', R),
+                  'access.log': f(ACCESS_SAMPLE, {
+                    ...R,
+                    size: 3774873,
+                    lines: 48210,
+                    words: 722400,
+                    sample: true,
+                    mtime: '2026-12-14 09:12',
+                  }),
                   'error.log': f('', R),
                 },
                 R
@@ -139,6 +192,33 @@ export function createFs() {
     },
     R
   )
+  assignInos(root)
+  return root
+}
+
+/* ---------- node factories (used by commands that change the filesystem) ---------- */
+
+const base = (root, o) => ({ mode: 'rw-r--r--', owner: 'dev', group: 'dev', mtime: '', ino: root.nextIno++, born: true, ...o })
+export const newFile = (root, content = '', o = {}) => ({ type: 'file', content, size: content.length, ...base(root, o) })
+export const newDir = (root, o = {}) => ({ type: 'dir', children: {}, size: 4096, ...base(root, { mode: 'rwxr-xr-x', ...o }) })
+export const newLink = (root, target, o = {}) => ({
+  type: 'link',
+  target,
+  size: target.length,
+  ...base(root, { mode: 'rwxrwxrwx', ...o }),
+})
+
+// deep copy with fresh inode numbers; `when` (optional) replaces every mtime
+export function cloneNode(root, node, when) {
+  const c = { ...node, ino: root.nextIno++, born: true, owner: 'dev', group: 'dev' }
+  delete c.nlink
+  delete c.deny
+  if (when) c.mtime = when
+  if (node.type === 'dir') {
+    c.children = {}
+    for (const [k, v] of Object.entries(node.children)) c.children[k] = cloneNode(root, v, when)
+  }
+  return c
 }
 
 /* ---------- path helpers ---------- */
@@ -159,13 +239,56 @@ export function resolve(cwd, p) {
   return normalize(p.startsWith('/') ? p : cwd + '/' + p)
 }
 
-export function getNode(root, abs) {
+export function splitPath(abs) {
+  const i = abs.lastIndexOf('/')
+  return { dir: abs.slice(0, i) || '/', name: abs.slice(i + 1) }
+}
+
+const linkTargetAbs = (cur, target) =>
+  target.startsWith('/') ? normalize(target) : normalize(cur.slice(0, cur.lastIndexOf('/')) + '/' + target)
+
+// follow = false returns the symlink itself when the last part is one
+export function getNode(root, abs, follow = true, depth = 0) {
+  if (depth > 8) return null
   let node = root
-  for (const part of abs.split('/').filter(Boolean)) {
-    if (node.type !== 'dir' || !node.children[part]) return null
-    node = node.children[part]
+  let cur = ''
+  const parts = abs.split('/').filter(Boolean)
+  for (let i = 0; i < parts.length; i++) {
+    if (node.type !== 'dir') return null
+    const child = node.children[parts[i]]
+    if (!child) return null
+    cur += '/' + parts[i]
+    node = child
+    if (node.type === 'link' && (i < parts.length - 1 || follow)) {
+      node = getNode(root, linkTargetAbs(cur, node.target), true, depth + 1)
+      if (!node) return null
+    }
   }
   return node
+}
+
+// absolute path of the thing a link points to (it may not exist)
+export const linkAbs = (dirAbs, link) => linkTargetAbs(dirAbs + '/' + 'x', link.target)
+
+// the path with every symlink resolved (null when something is missing)
+export function realPath(root, abs, depth = 0) {
+  if (depth > 8) return null
+  let node = root
+  let cur = ''
+  for (const part of abs.split('/').filter(Boolean)) {
+    if (node.type !== 'dir') return null
+    const child = node.children[part]
+    if (!child) return null
+    cur += '/' + part
+    node = child
+    if (node.type === 'link') {
+      const r = realPath(root, linkTargetAbs(cur, node.target), depth + 1)
+      if (r === null) return null
+      cur = r
+      node = getNode(root, r)
+    }
+  }
+  return cur || '/'
 }
 
 export const toDisplay = (abs) =>

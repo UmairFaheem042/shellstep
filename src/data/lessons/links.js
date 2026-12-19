@@ -1,0 +1,118 @@
+export default {
+  statLabels: ['INODE', 'LINK COUNT', 'TYPE'],
+  suggestions: [
+    'ls -i notes.txt',
+    'stat notes.txt',
+    'ln notes.txt notes-hard.txt',
+    'ln -s notes.txt notes-soft.txt',
+    'ls -li',
+    'readlink notes-soft.txt',
+    'ls -l',
+  ],
+  steps: [
+    {
+      label: 'The question',
+      badge: 'PROBLEM',
+      title: 'Can one file have two names?',
+      body: [
+        'You want notes.txt to appear under a second name, or in a second folder, without keeping two copies that drift apart.',
+        'Linux has two answers, and they behave very differently when you edit, move or delete things.',
+      ],
+      keyIdea: 'Links give one thing several names. A copy would give you two things.',
+      terminal: [],
+    },
+    {
+      label: 'Inodes',
+      badge: 'COMMAND',
+      title: 'A file is an inode with a name',
+      body: [
+        'Every file has an inode: a record that holds its data location, size, owner and permissions. The name you see in a folder is just a label that points to an inode number.',
+        'ls -i shows the number. stat shows the inode and a "Links" count: how many names point to it.',
+      ],
+      keyIdea: 'Names are separate from files. One inode can have several names.',
+      stats: { INODE: '131075', 'LINK COUNT': '1', TYPE: 'regular file' },
+      terminal: [{ cmd: 'ls -i notes.txt' }, { cmd: 'stat notes.txt' }],
+    },
+    {
+      label: 'Hard link',
+      badge: 'COMMAND',
+      title: 'A hard link: a second name',
+      body: [
+        'ln target name adds a second name for the same inode. Look at ls -li: both names show the same inode number, and the link count is now 2.',
+        'There is no "original". Both names are equally the file. Hard links to folders are refused.',
+      ],
+      keyIdea: 'Hard link = same inode, link count goes up.',
+      stats: { INODE: '131075', 'LINK COUNT': '2', TYPE: 'hard link' },
+      terminal: [{ cmd: 'ln notes.txt notes-hard.txt' }, { cmd: 'ls -li notes.txt notes-hard.txt' }, { cmd: 'ln projects pdir' }],
+    },
+    {
+      label: 'Shared data',
+      badge: 'COMMAND',
+      title: 'Change one, see both',
+      body: [
+        'Append a line through one name and read the file through the other. The new line is there, because there is only one set of data.',
+        'echo text >> file adds a line to the end of a file. (> would replace the whole file.)',
+      ],
+      keyIdea: 'Same inode means same content. Always.',
+      terminal: [{ cmd: 'echo "- links share data" >> notes.txt' }, { cmd: 'cat notes-hard.txt' }],
+    },
+    {
+      label: 'Symlink',
+      badge: 'COMMAND',
+      title: 'A symbolic link: a signpost',
+      body: [
+        'ln -s target name makes a symlink: a tiny file of its own that just contains a path. ls -l shows it with an arrow, name -> target, and the file type starts with l.',
+        'Opening a symlink follows the path to the real file. readlink prints what the signpost says.',
+      ],
+      keyIdea: 'A symlink has its own inode and just stores a path.',
+      stats: { INODE: 'its own', 'LINK COUNT': '1', TYPE: 'symlink' },
+      terminal: [{ cmd: 'ln -s notes.txt notes-soft.txt' }, { cmd: 'ls -l notes-soft.txt' }, { cmd: 'readlink notes-soft.txt' }],
+    },
+    {
+      label: 'Deleting',
+      badge: 'COMMAND',
+      title: 'What happens when the original goes',
+      body: [
+        'Remove notes.txt. The hard link still works: the data lives as long as at least one name remains, and the link count drops to 1.',
+        'The symlink now points at nothing. It is broken: ls shows it in red and cat fails.',
+      ],
+      keyIdea: 'Hard links survive deleting a name. Symlinks break.',
+      stats: { INODE: '131075', 'LINK COUNT': '1', TYPE: 'one name left' },
+      terminal: [{ cmd: 'rm notes.txt' }, { cmd: 'cat notes-hard.txt' }, { cmd: 'cat notes-soft.txt' }],
+    },
+    {
+      label: 'Folders',
+      badge: 'COMMAND',
+      title: 'Linking folders',
+      body: [
+        'Hard links to folders are not allowed (you saw the error). Symlinks to folders are fine and very common: a shortcut like nginx-logs that leads to /var/log/nginx.',
+        'cd follows the symlink, pwd shows the path you typed, and pwd -P shows where you really are.',
+      ],
+      keyIdea: 'Shortcuts to folders are symlinks.',
+      stats: { TYPE: 'symlink to a folder' },
+      terminal: [{ cmd: 'ln -s /var/log/nginx nginx-logs' }, { cmd: 'cd nginx-logs' }, { cmd: 'pwd -P' }],
+    },
+    {
+      label: 'Choosing',
+      badge: 'CONCEPT',
+      title: 'Which one should I use?',
+      body: [
+        'Use a symlink almost always: it works for folders, across disks, and you can see where it points. Config systems use it all the time, for example to switch which version of something is "current".',
+        'Use a hard link when you want a file to survive deleting one of its names, for example in backup tools that keep many snapshots without copying unchanged files.',
+      ],
+      keyIdea: 'Symlink by default. Hard link for the special case.',
+      terminal: [],
+    },
+    {
+      label: 'Recap',
+      badge: 'RECAP',
+      title: 'What you can do now',
+      body: [
+        'ln makes a hard link, ln -s a symlink. ls -li shows inodes, readlink shows where a symlink points, and stat shows the details.',
+        'You also know what survives deleting the original.',
+      ],
+      keyIdea: 'Next up: bundling many files into one archive.',
+      terminal: [],
+    },
+  ],
+}

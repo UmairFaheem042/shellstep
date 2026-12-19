@@ -1,35 +1,22 @@
-import { HOME, cmpName, createFs, getNode, normalize, resolve, toDisplay } from './fs'
+import {
+  HOME, cmpName, createFs, getNode, linkAbs, newFile, normalize, realPath, resolve, splitPath, toDisplay,
+} from './fs'
+import { canWrite, clsOf, fmtDate, human, lineText, plural, seg, stamp } from './util'
+import { fileCommands, fileDocs } from './fileops'
 
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
-const OPERATORS = ['|', '||', '&&', ';', '>', '>>', '<', '&']
+const OPERATOR_TEXT = 'This practice shell does not support pipes, chaining or input redirection yet. They arrive in a later lesson. Output redirection with > and >> works.'
 
 // an output line is a string, or an array of { t: text, c: colourClass } segments
-const seg = (t, c) => (c ? { t, c } : { t })
-const clsOf = (node) => (node.type === 'dir' ? 'dir' : node.mode[2] === 'x' ? 'exec' : undefined)
-const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`
-
-function human(n) {
-  if (n < 1024) return String(n)
-  const units = ['K', 'M', 'G', 'T']
-  let v = n
-  let i = -1
-  do {
-    v /= 1024
-    i++
-  } while (v >= 1024 && i < units.length - 1)
-  return (v < 10 ? (Math.ceil(v * 10) / 10).toFixed(1) : String(Math.ceil(v))) + units[i]
-}
-
-function fmtDate(s) {
-  const [day, time] = s.split(' ')
-  const [, m, dd] = day.split('-')
-  return `${MONTHS[+m - 1]} ${String(+dd).padStart(2, ' ')} ${time}`
-}
 
 /* ---------- built-in docs (for --help and man) ---------- */
 
 const docs = {
-  pwd: { short: 'print the current working directory', synopsis: 'pwd', desc: 'Print the full path of the directory you are in right now.', options: [] },
+  pwd: {
+    short: 'print the current working directory',
+    synopsis: 'pwd [-P]',
+    desc: 'Print the full path of the directory you are in right now.',
+    options: [['-P', 'print the real path, with every symlink resolved']],
+  },
   cd: {
     short: 'change the working directory',
     synopsis: 'cd [DIR]',
@@ -44,6 +31,8 @@ const docs = {
       ['-a', 'do not ignore entries starting with .'],
       ['-l', 'use a long listing format'],
       ['-h', 'with -l, print sizes like 1K 234M 2G'],
+      ['-i', 'print the inode number of each file'],
+      ['-d', 'list directories themselves, not their contents'],
       ['-R', 'list subdirectories recursively'],
       ['-S', 'sort by file size, largest first'],
       ['-t', 'sort by time, newest first'],
@@ -57,8 +46,12 @@ const docs = {
     desc: 'Draw a directory and everything below it, then count the files and folders.',
     options: [['-a', 'also show hidden files'], ['-L n', 'descend only n levels deep']],
   },
-  cat: { short: 'print files', synopsis: 'cat [FILE]...', desc: 'Print the contents of each FILE to the screen.', options: [] },
-  echo: { short: 'display a line of text', synopsis: 'echo [STRING]...', desc: 'Print the STRINGs, separated by spaces.', options: [] },
+  echo: {
+    short: 'display a line of text',
+    synopsis: 'echo [-e] [STRING]...',
+    desc: 'Print the STRINGs, separated by spaces.',
+    options: [['-e', 'turn \\n and \\t into a new line and a tab']],
+  },
   whoami: { short: 'print the current user name', synopsis: 'whoami', desc: 'Print the name of the user you are logged in as.', options: [] },
   hostname: { short: 'show the machine name', synopsis: 'hostname', desc: 'Print the name of this machine.', options: [] },
   id: { short: 'print user and group ids', synopsis: 'id', desc: 'Print your user id, group id and the groups you belong to.', options: [] },
@@ -70,6 +63,7 @@ const docs = {
   },
   clear: { short: 'clear the terminal screen', synopsis: 'clear', desc: 'Clear the screen. Ctrl+L does the same.', options: [] },
   man: { short: 'show the manual page for a command', synopsis: 'man COMMAND', desc: 'Show the full manual for COMMAND.', options: [] },
+  ...fileDocs,
 }
 
 function helpText(name) {
@@ -158,6 +152,17 @@ function tokenize(line, env) {
       i++
       continue
     }
+    if ('><|&;'.includes(ch)) {
+      push()
+      let op = ch
+      if (line[i + 1] === ch && (ch === '>' || ch === '|' || ch === '&')) {
+        op += ch
+        i++
+      }
+      tokens.push({ text: op, quoted: false, op: true })
+      i++
+      continue
+    }
     if (ch === '$') {
       const v = readVar(i)
       if (v) {
@@ -194,13 +199,15 @@ function globExpand(text, cwd, root) {
 
 /* ---------- ls ---------- */
 
-const LS_SHORT = new Set('alhRrtS1A'.split(''))
+const LS_SHORT = new Set('alhRrtS1Aid'.split(''))
 const LS_LONG = {
   '--all': 'a',
   '--almost-all': 'A',
   '--human-readable': 'h',
   '--recursive': 'R',
   '--reverse': 'r',
+  '--inode': 'i',
+  '--directory': 'd',
 }
 
 function parseLsArgs(args) {
@@ -240,12 +247,12 @@ function collect(sh, node, abs, flags) {
   const almost = flags.has('A')
   let list = Object.entries(node.children)
     .filter(([n]) => showAll || almost || !n.startsWith('.'))
-    .map(([name, child]) => ({ name, node: child }))
+    .map(([name, child]) => ({ name, node: child, dir: abs }))
   list.sort(sorter(flags))
   if (showAll) {
     list = [
-      { name: '.', node },
-      { name: '..', node: getNode(sh.fs, normalize(abs + '/..')) },
+      { name: '.', node, dir: abs },
+      { name: '..', node: getNode(sh.fs, normalize(abs + '/..')), dir: abs },
       ...list,
     ]
   }
@@ -253,24 +260,37 @@ function collect(sh, node, abs, flags) {
   return list
 }
 
-function formatEntries(entries, flags) {
+// name of an entry as coloured segments; symlinks also show their target in long mode
+function nameSegs(sh, e, long) {
+  const n = e.node
+  if (n.type !== 'link') return [seg(e.name, clsOf(n, e.name))]
+  const real = getNode(sh.fs, linkAbs(e.dir, n))
+  const out = [seg(e.name, real ? 'link' : 'broken')]
+  if (long) out.push(seg(' -> '), seg(n.target, real ? clsOf(real, n.target.split('/').pop()) : 'broken'))
+  return out
+}
+
+function formatEntries(sh, entries, flags) {
   if (!entries.length) return []
+  const inode = flags.has('i')
   if (!flags.has('l')) {
-    if (flags.has('1')) return entries.map((e) => [seg(e.name, clsOf(e.node))])
+    if (flags.has('1')) return entries.map((e) => [...(inode ? [seg(e.node.ino + ' ')] : []), ...nameSegs(sh, e, false)])
     const line = []
     entries.forEach((e, i) => {
       if (i) line.push(seg('  '))
-      line.push(seg(e.name, clsOf(e.node)))
+      if (inode) line.push(seg(e.node.ino + ' '))
+      line.push(...nameSegs(sh, e, false))
     })
     return [line]
   }
   const hum = flags.has('h')
   const rows = entries.map((entry) => ({
-    perms: (entry.node.type === 'dir' ? 'd' : '-') + entry.node.mode,
+    ino: String(entry.node.ino),
+    perms: (entry.node.type === 'dir' ? 'd' : entry.node.type === 'link' ? 'l' : '-') + entry.node.mode,
     links: String(
       entry.node.type === 'dir'
         ? 2 + Object.values(entry.node.children).filter((c) => c.type === 'dir').length
-        : 1
+        : entry.node.nlink ?? 1
     ),
     owner: entry.node.owner,
     group: entry.node.group,
@@ -279,10 +299,12 @@ function formatEntries(entries, flags) {
     entry,
   }))
   const w = (k) => Math.max(...rows.map((r) => r[k].length))
-  const [lw, ow, gw, sw] = [w('links'), w('owner'), w('group'), w('size')]
+  const [iw, lw, ow, gw, sw] = [w('ino'), w('links'), w('owner'), w('group'), w('size')]
   return rows.map((r) => [
-    seg(`${r.perms} ${r.links.padStart(lw)} ${r.owner.padEnd(ow)} ${r.group.padEnd(gw)} ${r.size.padStart(sw)} ${r.date} `),
-    seg(r.entry.name, clsOf(r.entry.node)),
+    seg(
+      `${inode ? r.ino.padStart(iw) + ' ' : ''}${r.perms} ${r.links.padStart(lw)} ${r.owner.padEnd(ow)} ${r.group.padEnd(gw)} ${r.size.padStart(sw)} ${r.date} `
+    ),
+    ...nameSegs(sh, r.entry, true),
   ])
 }
 
@@ -300,7 +322,7 @@ function listDir(sh, out, label, abs, node, flags, header) {
   if (header) out.push(`${label}:`)
   const entries = collect(sh, node, abs, flags)
   if (flags.has('l')) out.push(totalLine(entries, flags))
-  out.push(...formatEntries(entries, flags))
+  out.push(...formatEntries(sh, entries, flags))
   if (flags.has('R')) {
     const base = label.endsWith('/') ? label : label + '/'
     for (const e of entries) {
@@ -313,18 +335,18 @@ function listDir(sh, out, label, abs, node, flags, header) {
 
 /* ---------- tree ---------- */
 
-function walk(node, prefix, depth, maxDepth, all, out, counts) {
+function walk(sh, node, path, prefix, depth, maxDepth, all, out, counts) {
   const names = Object.keys(node.children)
     .filter((n) => all || !n.startsWith('.'))
     .sort(cmpName)
   names.forEach((name, i) => {
     const last = i === names.length - 1
     const child = node.children[name]
-    out.push([seg(prefix + (last ? '└── ' : '├── ')), seg(name, clsOf(child))])
+    out.push([seg(prefix + (last ? '└── ' : '├── ')), ...nameSegs(sh, { name, node: child, dir: path }, true)])
     if (child.type === 'dir') {
       counts.dirs++
       if (!maxDepth || depth < maxDepth) {
-        walk(child, prefix + (last ? '    ' : '│   '), depth + 1, maxDepth, all, out, counts)
+        walk(sh, child, normalize(path + '/' + name), prefix + (last ? '    ' : '│   '), depth + 1, maxDepth, all, out, counts)
       }
     } else {
       counts.files++
@@ -335,7 +357,10 @@ function walk(node, prefix, depth, maxDepth, all, out, counts) {
 /* ---------- commands ---------- */
 
 const commands = {
-  pwd: (sh) => ({ out: [sh.cwd] }),
+  pwd: (sh, args) => {
+    if (args.includes('-P')) return { out: [realPath(sh.fs, sh.cwd) ?? sh.cwd] }
+    return { out: [sh.cwd] }
+  },
 
   cd: (sh, a) => {
     if (a.length > 1) return { out: ['bash: cd: too many arguments'] }
@@ -365,13 +390,20 @@ const commands = {
     const dirs = []
     for (const p of targets) {
       const abs = resolve(sh.cwd, p)
-      const node = getNode(sh.fs, abs)
+      let node = getNode(sh.fs, abs, false)
+      if (node && node.type === 'link' && !flags.has('l')) {
+        node = getNode(sh.fs, abs, true)
+        if (!node) {
+          out.push(`ls: cannot access '${p}': No such file or directory`)
+          continue
+        }
+      }
       if (!node) out.push(`ls: cannot access '${p}': No such file or directory`)
-      else if (node.type === 'file') files.push({ name: p, node })
+      else if (node.type !== 'dir' || flags.has('d')) files.push({ name: p, node, dir: splitPath(abs).dir })
       else dirs.push({ label: p, abs, node })
     }
     files.sort(sorter(flags))
-    out.push(...formatEntries(files, flags))
+    out.push(...formatEntries(sh, files, flags))
     dirs.sort((a, b) => cmpName(a.label, b.label))
     const header = targets.length > 1 || flags.has('R')
     for (const x of dirs) listDir(sh, out, x.label, x.abs, x.node, flags, header)
@@ -389,34 +421,31 @@ const commands = {
       else if (a.startsWith('-')) return { out: [`tree: invalid option ${a}`] }
       else path = a
     }
-    const node = getNode(sh.fs, resolve(sh.cwd, path))
+    const abs = resolve(sh.cwd, path)
+    const node = getNode(sh.fs, abs)
     const out = [[seg(path, 'dir')]]
     const counts = { dirs: 0, files: 0 }
-    if (!node || node.type !== 'dir') {
-      out[0] = [seg(`${path} [error opening dir]`)]
-    } else if (node.deny) {
+    if (!node || node.type !== 'dir' || node.deny) {
       out[0] = [seg(`${path} [error opening dir]`)]
     } else {
-      walk(node, '', 1, depth, all, out, counts)
+      walk(sh, node, abs, '', 1, depth, all, out, counts)
     }
     out.push('', `${plural(counts.dirs, 'directory', 'directories')}, ${plural(counts.files, 'file', 'files')}`)
     return { out }
   },
 
-  cat: (sh, args) => {
-    if (!args.length) return { out: ['cat: give it a file name, for example: cat notes.txt'] }
-    const out = []
-    for (const a of args) {
-      const node = getNode(sh.fs, resolve(sh.cwd, a))
-      if (!node) out.push(`cat: ${a}: No such file or directory`)
-      else if (node.type === 'dir') out.push(`cat: ${a}: Is a directory`)
-      else if (node.binary) out.push(`cat: ${a}: binary file (contents not shown here)`)
-      else if (node.content !== '') out.push(...node.content.replace(/\n$/, '').split('\n'))
+  echo: (sh, args) => {
+    const a = args.slice()
+    let esc = false
+    while (a.length && /^-[neE]+$/.test(a[0])) {
+      if (a[0].includes('e')) esc = true
+      a.shift()
     }
-    return { out }
+    let text = a.join(' ')
+    if (esc) text = text.replace(/\\n/g, '\n').replace(/\\t/g, '\t')
+    return { out: text.split('\n') }
   },
 
-  echo: (sh, args) => ({ out: [args.join(' ')] }),
   whoami: () => ({ out: ['dev'] }),
   hostname: () => ({ out: ['linux'] }),
   id: () => ({ out: ['uid=1000(dev) gid=1000(dev) groups=1000(dev),27(sudo)'] }),
@@ -445,20 +474,57 @@ const commands = {
     return { out: manText(a[0]) }
   },
 
+  ...fileCommands,
+
   help: () => ({
     out: [
       'Commands available in this practice shell:',
-      '  pwd  cd  ls  tree  cat  echo  whoami  hostname  id  uname  clear  man  help',
+      '  pwd cd ls tree echo cat less head tail wc file stat',
+      '  touch mkdir rmdir cp mv rm ln readlink',
+      '  tar gzip gunzip zip unzip',
+      '  whoami hostname id uname clear man help',
       '',
+      'Redirect output into a file with > (replace) or >> (append).',
       'Try:  man ls   or   ls --help',
     ],
   }),
 }
 
+/* ---------- output redirection ---------- */
+
+const ERROR_RE = /^(bash|ls|cat|tree|uname|cd|head|tail|wc|cp|mv|rm|mkdir|rmdir|touch|ln|tar|gzip|gunzip|zip|unzip|stat|file|readlink|less|man|sudo): |: (No such file or directory|Permission denied|Is a directory|Not a directory|File exists|Directory not empty)$|^Try '/
+
+function applyRedirect(sh, rd, res) {
+  const abs = resolve(sh.cwd, rd.path)
+  const { dir, name } = splitPath(abs)
+  const parent = getNode(sh.fs, dir)
+  if (!parent || parent.type !== 'dir' || !name) return { out: [`bash: ${rd.path}: No such file or directory`], fail: true }
+  const raw = parent.children[name]
+  let node = getNode(sh.fs, abs)
+  if (node && node.type === 'dir') return { out: [`bash: ${rd.path}: Is a directory`], fail: true }
+  if (!node && raw && raw.type === 'link') return { out: [`bash: ${rd.path}: No such file or directory`], fail: true }
+  const failed = res.fail ?? (res.out.length > 0 && res.out.every((o) => typeof o === 'string' && ERROR_RE.test(o)))
+  const text = failed ? '' : res.out.map(lineText).join('\n')
+  const body = failed || !res.out.length ? '' : text + '\n'
+  const t = stamp(sh)
+  if (!node) {
+    if (!canWrite(parent)) return { out: [`bash: ${rd.path}: Permission denied`], fail: true }
+    node = newFile(sh.fs, '', { mtime: t })
+    parent.children[name] = node
+    parent.mtime = t
+  } else if (!canWrite(node)) {
+    return { out: [`bash: ${rd.path}: Permission denied`], fail: true }
+  }
+  node.content = rd.op === '>>' ? node.content + body : body
+  node.size = node.content.length
+  node.mtime = t
+  return { out: failed ? res.out : [] }
+}
+
 /* ---------- the shell ---------- */
 
 export function createShell(fs = createFs()) {
-  const sh = { fs, cwd: HOME, prev: HOME, count: 0 }
+  const sh = { fs, cwd: HOME, prev: HOME, count: 0, tick: 0 }
 
   sh.env = () => ({
     HOME,
@@ -475,17 +541,28 @@ export function createShell(fs = createFs()) {
     sh.count++
     const tk = tokenize(trimmed, sh.env())
     if (tk.error) return { out: [`bash: ${tk.error}`] }
-    if (tk.tokens.some((t) => !t.quoted && OPERATORS.includes(t.text))) {
-      return { out: ['This practice shell does not support pipes, redirects or chaining yet. They arrive in a later lesson.'] }
+    if (tk.tokens.some((t) => t.op && t.text !== '>' && t.text !== '>>')) return { out: [OPERATOR_TEXT] }
+
+    let redirect = null
+    const words = []
+    for (let i = 0; i < tk.tokens.length; i++) {
+      const t = tk.tokens[i]
+      if (t.op) {
+        const target = tk.tokens[i + 1]
+        if (!target || target.op) return { out: ["bash: syntax error near unexpected token `newline'"] }
+        redirect = { op: t.text, path: target.text }
+        i++
+      } else words.push(t)
     }
-    const args = tk.tokens.flatMap((t) =>
-      !t.quoted && /[*?]/.test(t.text) ? globExpand(t.text, sh.cwd, sh.fs) : [t.text]
-    )
+
+    const args = words.flatMap((t) => (!t.quoted && /[*?]/.test(t.text) ? globExpand(t.text, sh.cwd, sh.fs) : [t.text]))
+    if (!args.length) return redirect ? applyRedirect(sh, redirect, { out: [] }) : { out: [] }
     const [cmd, ...rest] = args
     const fn = commands[cmd]
     if (!fn) return { out: [`bash: ${cmd}: command not found`] }
-    if (rest.includes('--help') && docs[cmd] && cmd !== 'echo') return { out: helpText(cmd) }
-    return fn(sh, rest)
+    const res =
+      rest.includes('--help') && docs[cmd] && cmd !== 'echo' ? { out: helpText(cmd) } : fn(sh, rest)
+    return redirect ? applyRedirect(sh, redirect, res) : res
   }
 
   sh.complete = (line) => {
@@ -522,14 +599,16 @@ export function createShell(fs = createFs()) {
   return sh
 }
 
-// Replays every command of steps 0..upto in a fresh shell (used by Watch mode)
-export function simulate(steps, upto) {
+// Replays every command of steps 0..upto in a fresh shell (used by Watch mode).
+// `partial` (optional): in the LAST step run only that many commands.
+export function simulate(steps, upto, partial = null) {
   const sh = createShell()
   const lines = []
   let startCwd = sh.cwd
   steps.slice(0, upto + 1).forEach((s, i) => {
     if (i === upto) startCwd = sh.cwd
     ;(s.terminal || []).forEach((t, j) => {
+      if (i === upto && partial !== null && j >= partial) return
       const cwd = toDisplay(sh.cwd)
       const res = sh.exec(t.cmd)
       if (res.clear) lines.length = 0
