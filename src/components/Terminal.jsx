@@ -1,12 +1,12 @@
 import { useEffect, useRef } from 'react'
 import { Out, Prompt } from './TermParts'
 
-export default function Terminal({ lines, cwd, activeStep }) {
+export default function Terminal({ lines, cwd, activeStep, busy = false }) {
   const bodyRef = useRef(null)
 
   useEffect(() => {
     if (bodyRef.current) bodyRef.current.scrollTop = bodyRef.current.scrollHeight
-  }, [lines.length])
+  }, [lines.length, busy])
 
   return (
     <div className="terminal">
@@ -28,10 +28,12 @@ export default function Terminal({ lines, cwd, activeStep }) {
             ))}
           </div>
         ))}
-        <div>
-          <Prompt cwd={cwd} />
-          <span className="cursor" />
-        </div>
+        {!busy && (
+          <div>
+            <Prompt cwd={cwd} />
+            <span className="cursor" />
+          </div>
+        )}
       </div>
     </div>
   )

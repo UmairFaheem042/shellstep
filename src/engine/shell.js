@@ -526,13 +526,15 @@ export function createShell(fs = createFs()) {
 export function simulate(steps, upto) {
   const sh = createShell()
   const lines = []
+  let startCwd = sh.cwd
   steps.slice(0, upto + 1).forEach((s, i) => {
-    ;(s.terminal || []).forEach((t) => {
+    if (i === upto) startCwd = sh.cwd
+    ;(s.terminal || []).forEach((t, j) => {
       const cwd = toDisplay(sh.cwd)
       const res = sh.exec(t.cmd)
       if (res.clear) lines.length = 0
-      else lines.push({ cwd, cmd: t.cmd, out: res.out, stepIndex: i })
+      else lines.push({ cwd, cmd: t.cmd, out: res.out, stepIndex: i, j, cwdAfter: sh.cwd })
     })
   })
-  return { lines, cwd: sh.cwd, fs: sh.fs }
+  return { lines, cwd: sh.cwd, fs: sh.fs, startCwd }
 }

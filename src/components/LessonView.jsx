@@ -7,10 +7,16 @@ import {
 import { getModuleOf, nextLesson } from '../data/course'
 import { createShell, simulate } from '../engine/shell'
 import { toDisplay } from '../engine/fs'
+import { buildPlan, captionFor, deriveView, progressFrac, recapChips } from '../engine/explain'
 import useLocalStorage from '../hooks/useLocalStorage'
 import Terminal from './Terminal'
 import TryTerminal from './TryTerminal'
 import FileTree from './FileTree'
+import FlowStage from './FlowStage'
+import ProblemScene from './ProblemScene'
+
+const SPEEDS = [0.5, 1, 2]
+const SPEED_BASE = 0.5 // the "1x" button runs at half the raw timeline speed
 
 function Notes({ lessonId }) {
   const [text, setText] = useLocalStorage(`shellstep:notes:${lessonId}`, '')
@@ -29,8 +35,14 @@ export default function LessonView({ lesson, progress, setProgress }) {
   const total = lesson.steps.length
   const hasSteps = total > 0
   const [step, setStep] = useState(0)
-  const [playing, setPlaying] = useState(false)
+  const [running, setRunning] = useState(true) // is the animation moving?
+  const [auto, setAuto] = useState(false) // keep going to the next step when one finishes?
   const [mode, setMode] = useState('watch') // 'watch' | 'try'
+  const [speedRaw, setSpeed] = useLocalStorage('shellstep:speed', 1)
+  const speedSel = SPEEDS.includes(speedRaw) ? speedRaw : 1
+  const speed = speedSel * SPEED_BASE
+  const [nonce, setNonce] = useState(0) // bump to restart the current step's animation
+  const [anim, setAnim] = useState({ id: '', idx: 0 })
   const [shell, setShell] = useState(() => createShell())
   const [sandboxKey, setSandboxKey] = useState(0)
   const [, force] = useReducer((x) => x + 1, 0)
@@ -40,46 +52,93 @@ export default function LessonView({ lesson, progress, setProgress }) {
   const mod = getModuleOf(lesson.id)
   const lessonNo = mod.lessons.findIndex((l) => l.id === lesson.id) + 1
   const suggestions = lesson.suggestions ?? ['pwd', 'ls', 'help']
+  const current = lesson.steps[step]
 
-  const goNext = useCallback(() => setStep((s) => Math.min(s + 1, total - 1)), [total])
-  const goBack = useCallback(() => setStep((s) => Math.max(s - 1, 0)), [])
+  /* ---------- navigation (manual navigation always runs the step) ---------- */
+  const goNext = useCallback(() => {
+    setStep((s) => Math.min(s + 1, total - 1))
+    setRunning(true)
+  }, [total])
+  const goBack = useCallback(() => {
+    setStep((s) => Math.max(s - 1, 0))
+    setRunning(true)
+  }, [])
   const replay = useCallback(() => {
     setStep(0)
-    setPlaying(false)
+    setNonce((n) => n + 1)
+    setRunning(true)
+    setAuto(false)
   }, [])
-  const togglePlay = useCallback(() => {
-    if (atEnd) {
-      setStep(0)
-      setPlaying(true)
-    } else {
-      setPlaying((p) => !p)
-    }
-  }, [atEnd])
   const switchMode = (m) => {
     setMode(m)
-    setPlaying(false)
+    setRunning(false) // leaving or entering Try it always pauses Watch
+    setAuto(false)
   }
   const resetSandbox = () => {
     setShell(createShell())
     setSandboxKey((k) => k + 1)
   }
 
+  /* ---------- the animation timeline of the current step ---------- */
+  const stepCmds = useMemo(() => (current?.terminal || []).map((t) => t.cmd), [current])
+  const kind = !hasSteps
+    ? 'none'
+    : current.badge === 'PROBLEM'
+      ? 'problem'
+      : stepCmds.length
+        ? 'flow'
+        : current.badge === 'RECAP'
+          ? 'recap'
+          : 'idle'
+  const plan = useMemo(
+    () => buildPlan(stepCmds, kind === 'problem' ? 4200 : kind === 'recap' ? 2800 : 1800),
+    [stepCmds, kind]
+  )
+  const animId = `${step}:${nonce}`
+  const idx = Math.min(anim.id === animId ? anim.idx : 0, plan.length - 1)
+  const animDone = !hasSteps || plan[idx].kind === 'done'
+
+  // the button shows Pause only while something is actually moving
+  const isActive = running && (!animDone || auto)
+
+  const togglePlay = useCallback(() => {
+    if (isActive) {
+      setRunning(false)
+      setAuto(false)
+      return
+    }
+    if (atEnd && animDone) {
+      setStep(0)
+      setNonce((n) => n + 1)
+    }
+    setRunning(true)
+    setAuto(true)
+  }, [isActive, atEnd, animDone])
+
+  // advance the timeline, but only while running in Watch mode
+  useEffect(() => {
+    if (!hasSteps || mode !== 'watch' || !running) return
+    if (plan[idx].kind === 'done') return
+    const t = setTimeout(() => setAnim({ id: animId, idx: idx + 1 }), plan[idx].ms / speed)
+    return () => clearTimeout(t)
+  }, [hasSteps, mode, running, plan, idx, animId, speed])
+
+  // auto-advance to the next step once the animation has finished
+  useEffect(() => {
+    if (!auto || !running || mode !== 'watch' || !animDone) return
+    if (atEnd) {
+      setAuto(false)
+      return
+    }
+    const t = setTimeout(goNext, 1300 / speed)
+    return () => clearTimeout(t)
+  }, [auto, running, mode, animDone, atEnd, goNext, speed])
+
   // remember the furthest step reached
   useEffect(() => {
     if (!hasSteps) return
     setProgress((p) => ((p[lesson.id] ?? -1) >= step ? p : { ...p, [lesson.id]: step }))
   }, [step, hasSteps, lesson.id, setProgress])
-
-  // autoplay
-  useEffect(() => {
-    if (!playing) return
-    if (atEnd) {
-      setPlaying(false)
-      return
-    }
-    const t = setTimeout(goNext, 3500)
-    return () => clearTimeout(t)
-  }, [playing, step, atEnd, goNext])
 
   // keyboard shortcuts (watch mode only)
   useEffect(() => {
@@ -100,16 +159,41 @@ export default function LessonView({ lesson, progress, setProgress }) {
     return () => window.removeEventListener('keydown', onKey)
   }, [hasSteps, mode, goNext, goBack, replay, togglePlay])
 
-  // Watch mode: replay every command up to the current step through the engine
+  /* ---------- what is on screen right now ---------- */
   const sim = useMemo(() => simulate(lesson.steps, step), [lesson.steps, step])
+  const view = useMemo(() => deriveView(plan, idx, stepCmds, speed), [plan, idx, stepCmds, speed])
+  const recap = useMemo(() => recapChips(lesson.steps), [lesson.steps])
+
+  const stepLines = sim.lines.filter((l) => l.stepIndex === step)
+  const visibleLines = sim.lines
+    .filter((l) => l.stepIndex < step || (l.stepIndex === step && l.j < view.entered))
+    .map((l) => (l.stepIndex === step && l.j >= view.outputs ? { ...l, out: [] } : l))
+  const busy = view.entered > view.outputs
+  const pending = stepLines[view.outputs]
+  const promptCwd = pending ? pending.cwd : toDisplay(sim.cwd)
+  const treeCwd = view.outputs === 0 ? sim.startCwd : stepLines[view.outputs - 1].cwdAfter
+
+  const firstOut = stepLines[view.j]?.out?.[0]
+  const isErr = typeof firstOut === 'string' && /^(bash|ls|cat|tree|uname|cd):|^No manual entry/.test(firstOut)
+  const caption =
+    kind === 'idle'
+      ? 'This step is a concept: read the explanation on the right'
+      : kind === 'recap'
+        ? 'Everything this lesson used, in one place'
+        : captionFor(view, isErr)
+
+  // stats of the current step appear once its output has appeared
   const stats = useMemo(() => {
     const out = {}
-    lesson.steps.slice(0, step + 1).forEach((s) => Object.assign(out, s.stats))
+    const upto = animDone ? step : step - 1
+    lesson.steps.slice(0, upto + 1).forEach((s) => Object.assign(out, s.stats))
     return out
-  }, [lesson.steps, step])
+  }, [lesson.steps, step, animDone])
 
-  const reached = Math.max(progress[lesson.id] ?? -1, step)
-  const current = lesson.steps[step]
+  // progress bar between the step circles
+  const frac = hasSteps ? progressFrac(plan, idx) : 0
+  const barP = total > 1 ? Math.min(1, (step + frac) / (total - 1)) : 1
+  const barMs = hasSteps && plan[idx].kind !== 'done' ? plan[idx].ms / speed : 300
 
   const onPrimary = () => {
     if (!atEnd) goNext()
@@ -176,11 +260,18 @@ export default function LessonView({ lesson, progress, setProgress }) {
                   </div>
                   {mode === 'watch' ? (
                     <>
+                      <div className="seg seg-sm" title="Playback speed">
+                        {SPEEDS.map((s) => (
+                          <button key={s} className={speedSel === s ? 'on' : ''} onClick={() => setSpeed(s)}>
+                            {s}x
+                          </button>
+                        ))}
+                      </div>
                       <button className="btn btn-sm" onClick={replay}>
                         <RotateCcw size={14} /> Replay
                       </button>
                       <button className="btn btn-sm btn-primary" onClick={togglePlay}>
-                        {playing ? <Pause size={14} /> : <Play size={14} />} {playing ? 'Pause' : 'Play'}
+                        {isActive ? <Pause size={14} /> : <Play size={14} />} {isActive ? 'Pause' : 'Play'}
                       </button>
                     </>
                   ) : (
@@ -191,13 +282,31 @@ export default function LessonView({ lesson, progress, setProgress }) {
                 </div>
               </div>
 
+              {mode === 'watch' && (
+                <div className="stage-flow">
+                  {kind === 'problem' ? (
+                    <ProblemScene lessonId={lesson.id} speed={speed} paused={!running} />
+                  ) : (
+                    <FlowStage
+                      kind={kind}
+                      view={view}
+                      isErr={isErr}
+                      caption={caption}
+                      recap={recap}
+                      speed={speed}
+                      paused={!running}
+                    />
+                  )}
+                </div>
+              )}
+
               <div className="stage-body">
                 <FileTree
                   root={mode === 'watch' ? sim.fs : shell.fs}
-                  cwd={mode === 'watch' ? sim.cwd : shell.cwd}
+                  cwd={mode === 'watch' ? treeCwd : shell.cwd}
                 />
                 {mode === 'watch' ? (
-                  <Terminal lines={sim.lines} cwd={toDisplay(sim.cwd)} activeStep={step} />
+                  <Terminal lines={visibleLines} cwd={promptCwd} activeStep={step} busy={busy} />
                 ) : (
                   <TryTerminal key={sandboxKey} shell={shell} suggestions={suggestions} onRun={force} />
                 )}
@@ -218,11 +327,21 @@ export default function LessonView({ lesson, progress, setProgress }) {
               <span>Step {step + 1} of {total}</span>
             </div>
             <div className="stepper">
+              <div className="stepper-track" style={{ left: `${50 / total}%`, right: `${50 / total}%` }}>
+                <div
+                  className="stepper-fill"
+                  style={{ width: `${barP * 100}%`, transitionDuration: `${barMs}ms` }}
+                />
+              </div>
               {lesson.steps.map((s, i) => (
                 <button
                   key={i}
                   className={'step-dot' + (i === step ? ' active' : '') + (i < step ? ' done' : '')}
-                  onClick={() => setStep(i)}
+                  onClick={() => {
+                    setStep(i)
+                    setNonce((n) => n + 1)
+                    setRunning(true)
+                  }}
                 >
                   <span className="step-circle">{i < step ? <Check size={14} /> : i + 1}</span>
                   <span className="step-label">{s.label}</span>
@@ -266,21 +385,7 @@ export default function LessonView({ lesson, progress, setProgress }) {
           </div>
         )}
 
-        {hasSteps && (
-          <div className="panel">
-            <h3>YOU'LL LEARN</h3>
-            <ul className="learn-list">
-              {lesson.learn.map((item) => (
-                <li key={item.text} className={reached >= item.at ? 'done' : ''}>
-                  <span className="box"><Check size={10} strokeWidth={3} /></span>
-                  {item.text}
-                </li>
-              ))}
-            </ul>
-          </div>
-        )}
-
-        <div className="panel">
+        <div className="panel notes-panel">
           <h3>NOTES</h3>
           <Notes lessonId={lesson.id} />
         </div>
