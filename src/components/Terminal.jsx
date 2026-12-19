@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react'
+import { Out, Prompt } from './TermParts'
 
-export default function Terminal({ lines, cwd, activeStep, user = 'dev', host = 'linux' }) {
+export default function Terminal({ lines, cwd, activeStep }) {
   const bodyRef = useRef(null)
 
   useEffect(() => {
@@ -13,32 +14,22 @@ export default function Terminal({ lines, cwd, activeStep, user = 'dev', host = 
         <span className="dot r" />
         <span className="dot y" />
         <span className="dot g" />
-        <span className="terminal-title">
-          {user}@{host}
-        </span>
+        <span className="terminal-title">dev@linux: watching</span>
       </div>
 
       <div className="terminal-body" ref={bodyRef}>
         {lines.map((l, i) => (
           <div key={i} className={'term-block' + (l.stepIndex === activeStep ? ' is-new' : '')}>
             <div>
-              <span className="prompt">
-                {user}@{host}:<b>{l.cwd}</b>$
-              </span>{' '}
-              <span className="cmd">{l.cmd}</span>
+              <Prompt cwd={l.cwd} /> <span className="cmd">{l.cmd}</span>
             </div>
-            {(l.out || []).map((o, j) => (
-              <div className="out" key={j}>
-                {o}
-              </div>
+            {l.out.map((o, j) => (
+              <Out key={j} line={o} />
             ))}
           </div>
         ))}
-
         <div>
-          <span className="prompt">
-            {user}@{host}:<b>{cwd}</b>$
-          </span>
+          <Prompt cwd={cwd} />
           <span className="cursor" />
         </div>
       </div>

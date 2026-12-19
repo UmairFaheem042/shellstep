@@ -1,12 +1,16 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useReducer, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
-  ArrowLeft, ArrowRight, Check, Clock, Layers, ListChecks,
-  Pause, Play, RotateCcw, Sparkles,
+  ArrowLeft, ArrowRight, Check, Clock, Eye, Layers, ListChecks,
+  Pause, Play, RotateCcw, Sparkles, Terminal as TerminalIcon,
 } from 'lucide-react'
 import { getModuleOf, nextLesson } from '../data/course'
+import { createShell, simulate } from '../engine/shell'
+import { toDisplay } from '../engine/fs'
 import useLocalStorage from '../hooks/useLocalStorage'
 import Terminal from './Terminal'
+import TryTerminal from './TryTerminal'
+import FileTree from './FileTree'
 
 function Notes({ lessonId }) {
   const [text, setText] = useLocalStorage(`shellstep:notes:${lessonId}`, '')
@@ -26,10 +30,16 @@ export default function LessonView({ lesson, progress, setProgress }) {
   const hasSteps = total > 0
   const [step, setStep] = useState(0)
   const [playing, setPlaying] = useState(false)
+  const [mode, setMode] = useState('watch') // 'watch' | 'try'
+  const [shell, setShell] = useState(() => createShell())
+  const [sandboxKey, setSandboxKey] = useState(0)
+  const [, force] = useReducer((x) => x + 1, 0)
+
   const atEnd = step >= total - 1
   const next = nextLesson(lesson.id)
   const mod = getModuleOf(lesson.id)
   const lessonNo = mod.lessons.findIndex((l) => l.id === lesson.id) + 1
+  const suggestions = lesson.suggestions ?? ['pwd', 'ls', 'help']
 
   const goNext = useCallback(() => setStep((s) => Math.min(s + 1, total - 1)), [total])
   const goBack = useCallback(() => setStep((s) => Math.max(s - 1, 0)), [])
@@ -45,6 +55,14 @@ export default function LessonView({ lesson, progress, setProgress }) {
       setPlaying((p) => !p)
     }
   }, [atEnd])
+  const switchMode = (m) => {
+    setMode(m)
+    setPlaying(false)
+  }
+  const resetSandbox = () => {
+    setShell(createShell())
+    setSandboxKey((k) => k + 1)
+  }
 
   // remember the furthest step reached
   useEffect(() => {
@@ -63,9 +81,9 @@ export default function LessonView({ lesson, progress, setProgress }) {
     return () => clearTimeout(t)
   }, [playing, step, atEnd, goNext])
 
-  // keyboard shortcuts
+  // keyboard shortcuts (watch mode only)
   useEffect(() => {
-    if (!hasSteps) return
+    if (!hasSteps || mode !== 'watch') return
     const onKey = (e) => {
       if (e.ctrlKey || e.metaKey || e.altKey) return
       const tag = e.target.tagName
@@ -80,17 +98,16 @@ export default function LessonView({ lesson, progress, setProgress }) {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [hasSteps, goNext, goBack, replay, togglePlay])
+  }, [hasSteps, mode, goNext, goBack, replay, togglePlay])
 
-  // everything the stage shows is built from steps 0..current
-  const visible = lesson.steps.slice(0, step + 1)
+  // Watch mode: replay every command up to the current step through the engine
+  const sim = useMemo(() => simulate(lesson.steps, step), [lesson.steps, step])
   const stats = useMemo(() => {
     const out = {}
-    visible.forEach((s) => Object.assign(out, s.stats))
+    lesson.steps.slice(0, step + 1).forEach((s) => Object.assign(out, s.stats))
     return out
-  }, [visible])
-  const lines = visible.flatMap((s, i) => (s.terminal || []).map((l) => ({ ...l, stepIndex: i })))
-  const cwd = [...visible].reverse().find((s) => s.cwd)?.cwd ?? '~'
+  }, [lesson.steps, step])
+
   const reached = Math.max(progress[lesson.id] ?? -1, step)
   const current = lesson.steps[step]
 
@@ -127,23 +144,64 @@ export default function LessonView({ lesson, progress, setProgress }) {
             <>
               <div className="stage-top">
                 <div className="stats">
-                  {lesson.statLabels.map((label) => (
-                    <div className="stat" key={label}>
-                      <div className="stat-label">{label}</div>
-                      <div className="stat-value">{stats[label] ?? '?'}</div>
-                    </div>
-                  ))}
+                  {mode === 'watch' ? (
+                    lesson.statLabels.map((label) => (
+                      <div className="stat" key={label}>
+                        <div className="stat-label">{label}</div>
+                        <div className="stat-value">{stats[label] ?? '?'}</div>
+                      </div>
+                    ))
+                  ) : (
+                    <>
+                      <div className="stat">
+                        <div className="stat-label">CURRENT DIR</div>
+                        <div className="stat-value">{shell.cwd}</div>
+                      </div>
+                      <div className="stat">
+                        <div className="stat-label">COMMANDS RUN</div>
+                        <div className="stat-value">{shell.count}</div>
+                      </div>
+                    </>
+                  )}
                 </div>
+
                 <div className="stage-actions">
-                  <button className="btn btn-sm" onClick={replay}>
-                    <RotateCcw size={14} /> Replay
-                  </button>
-                  <button className="btn btn-sm btn-primary" onClick={togglePlay}>
-                    {playing ? <Pause size={14} /> : <Play size={14} />} {playing ? 'Pause' : 'Play'}
-                  </button>
+                  <div className="seg">
+                    <button className={mode === 'watch' ? 'on' : ''} onClick={() => switchMode('watch')}>
+                      <Eye size={14} /> Watch
+                    </button>
+                    <button className={mode === 'try' ? 'on' : ''} onClick={() => switchMode('try')}>
+                      <TerminalIcon size={14} /> Try it
+                    </button>
+                  </div>
+                  {mode === 'watch' ? (
+                    <>
+                      <button className="btn btn-sm" onClick={replay}>
+                        <RotateCcw size={14} /> Replay
+                      </button>
+                      <button className="btn btn-sm btn-primary" onClick={togglePlay}>
+                        {playing ? <Pause size={14} /> : <Play size={14} />} {playing ? 'Pause' : 'Play'}
+                      </button>
+                    </>
+                  ) : (
+                    <button className="btn btn-sm" onClick={resetSandbox}>
+                      <RotateCcw size={14} /> Reset
+                    </button>
+                  )}
                 </div>
               </div>
-              <Terminal lines={lines} cwd={cwd} activeStep={step} />
+
+              <div className="stage-body">
+                <FileTree
+                  root={mode === 'watch' ? sim.fs : shell.fs}
+                  cwd={mode === 'watch' ? sim.cwd : shell.cwd}
+                />
+                {mode === 'watch' ? (
+                  <Terminal lines={sim.lines} cwd={toDisplay(sim.cwd)} activeStep={step} />
+                ) : (
+                  <TryTerminal key={sandboxKey} shell={shell} suggestions={suggestions} onRun={force} />
+                )}
+              </div>
             </>
           ) : (
             <div className="coming-soon">

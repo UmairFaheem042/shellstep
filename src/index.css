@@ -276,3 +276,35 @@ kbd { font: inherit; font-size: 10px; border: 1px solid var(--line); border-radi
   .search { display: none; }
   .step-label { display: none; }
 }
+
+
+/* ---------- Step 3: stage body, file tree, try-it terminal ---------- */
+.stage-body { display: grid; grid-template-columns: minmax(220px, 0.8fr) minmax(0, 1.2fr); gap: 12px; flex: 1; min-height: 0; }
+.stage-actions { align-items: center; flex-wrap: wrap; }
+
+.seg { display: inline-flex; border: 1.5px solid var(--ink); border-radius: 10px; overflow: hidden; box-shadow: var(--shadow); }
+.seg button { display: inline-flex; align-items: center; gap: 6px; padding: 5px 12px; border: 0; background: var(--paper); color: var(--ink); font-size: 12px; cursor: pointer; }
+.seg button.on { background: var(--green); font-weight: 700; }
+
+.tree-card { border: 1px solid var(--line); border-radius: 12px; background: var(--paper); padding: 10px; overflow: auto; max-height: 460px; }
+.tree-title { font-size: 10px; letter-spacing: 0.08em; color: var(--muted); margin: 2px 6px 6px; }
+.tree-row { display: flex; align-items: center; gap: 6px; padding: 2px 8px; border: 1.5px solid transparent; border-radius: 7px; font-size: 12px; white-space: nowrap; }
+.tree-row.here { background: var(--green); border-color: var(--ink); box-shadow: var(--shadow); font-weight: 700; }
+.tree-row.dim { color: var(--muted); }
+.tree-gap { display: inline-block; width: 12px; }
+.tree-count { color: var(--muted); font-size: 10px; }
+.here-tag { margin-left: auto; padding-left: 10px; font-size: 9px; letter-spacing: 0.04em; }
+
+.c-dir { color: #7fb4f0; font-weight: 700; }
+.c-exec { color: #8fd36f; font-weight: 700; }
+
+.chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 12px; border-bottom: 1px solid #3a352c; background: #24211d; }
+.chip { font: inherit; font-size: 11px; padding: 2px 9px; border-radius: 99px; border: 1px solid #5a5347; background: transparent; color: #cfc6b5; cursor: pointer; }
+.chip:hover { background: #3a352c; color: #fff; }
+.input-line { display: flex; align-items: center; gap: 6px; }
+.term-input { flex: 1; min-width: 0; padding: 0; border: 0; outline: 0; background: transparent; color: #fff; font: inherit; caret-color: #efe7d8; }
+
+@media (max-width: 1330px) and (min-width: 1201px), (max-width: 900px) {
+  .stage-body { grid-template-columns: 1fr; }
+  .tree-card { max-height: 240px; }
+}

@@ -1,0 +1,116 @@
+export default {
+  statLabels: ['ENTRIES', 'HIDDEN', 'SORTED BY'],
+  suggestions: ['ls', 'ls -a', 'ls -l', 'ls -lh Downloads', 'ls *.txt', 'ls -R projects', 'tree'],
+  learn: [
+    { text: 'List a directory, here or elsewhere', at: 2 },
+    { text: 'Reveal hidden files with -a', at: 3 },
+    { text: 'Read a long listing with -l and -h', at: 4 },
+    { text: 'Sort by size or time', at: 5 },
+    { text: 'Match names with * and ?', at: 6 },
+    { text: 'See a whole branch with -R and tree', at: 7 },
+  ],
+  steps: [
+    {
+      label: 'The question',
+      badge: 'PROBLEM',
+      title: 'What is in here?',
+      body: [
+        'You cannot work with files you cannot see. ls is the command you will type more than any other.',
+        'It has a handful of options that answer almost every question about a directory.',
+      ],
+      keyIdea: 'ls shows names. Options add hidden files, sizes, dates and ordering.',
+      terminal: [],
+    },
+    {
+      label: 'ls',
+      badge: 'COMMAND',
+      title: 'Plain ls',
+      body: [
+        'ls with no arguments lists the current directory. Names are sorted alphabetically, and folders show in blue.',
+        'Names that start with a dot are hidden, so this is not everything that is here.',
+      ],
+      keyIdea: 'Plain ls is a quick look, not the whole truth.',
+      stats: { ENTRIES: '5', 'SORTED BY': 'name' },
+      terminal: [{ cmd: 'ls' }],
+    },
+    {
+      label: 'A path',
+      badge: 'COMMAND',
+      title: 'Look elsewhere without moving',
+      body: [
+        'Give ls a path, absolute or relative, and it lists that place while you stay where you are.',
+        'You can pass several paths at once, and ls prints a heading for each.',
+      ],
+      keyIdea: 'ls PATH peeks into a folder. Use cd only when you want to work there.',
+      terminal: [{ cmd: 'ls projects' }, { cmd: 'ls /var/log' }],
+    },
+    {
+      label: 'Hidden',
+      badge: 'COMMAND',
+      title: 'Hidden files with -a',
+      body: [
+        'Files and folders whose names start with . are hidden by default. -a (all) shows them. Settings usually live in hidden files like .bashrc.',
+        'The entries . and .. are the current and parent directory, which you met in Paths and Navigation.',
+      ],
+      keyIdea: 'Hidden does not mean secret. It just keeps clutter out of the way.',
+      stats: { HIDDEN: '3' },
+      terminal: [{ cmd: 'ls -a' }],
+    },
+    {
+      label: 'Long',
+      badge: 'COMMAND',
+      title: 'The long format',
+      body: [
+        '-l shows one entry per line with details: type and permissions, link count, owner, group, size in bytes, modified time, then the name.',
+        'Add -h for human sizes like 2.4M. Flags combine: -lh and -la are normal.',
+      ],
+      keyIdea: 'The first character is the type: d for a directory, - for a regular file.',
+      terminal: [{ cmd: 'ls -l' }, { cmd: 'ls -lh Downloads' }],
+    },
+    {
+      label: 'Sorting',
+      badge: 'COMMAND',
+      title: 'Sort by size or time',
+      body: [
+        '-S sorts by size, largest first. -t sorts by modification time, newest first. -r reverses any order.',
+        'ls -lhS finds what is eating your disk, and ls -lt shows what changed last.',
+      ],
+      keyIdea: 'Combine -l with a sort flag so you can see the numbers you sorted by.',
+      stats: { 'SORTED BY': 'size / time' },
+      terminal: [{ cmd: 'ls -lhS Downloads' }, { cmd: 'ls -lt Downloads' }],
+    },
+    {
+      label: 'Patterns',
+      badge: 'COMMAND',
+      title: 'Match names with wildcards',
+      body: [
+        '* matches any run of characters and ? matches exactly one. The shell expands the pattern before ls runs.',
+        'ls *.txt lists every .txt file here. Downloads/*.pdf looks inside another folder.',
+      ],
+      keyIdea: 'The shell expands wildcards, so every command gets them for free.',
+      terminal: [{ cmd: 'ls *.txt' }, { cmd: 'ls Downloads/*.pdf' }, { cmd: 'ls *.md' }],
+    },
+    {
+      label: 'Recursive',
+      badge: 'COMMAND',
+      title: 'A whole branch at once',
+      body: [
+        '-R lists a directory and everything below it. tree draws the same thing as a picture and counts what it found.',
+        'Hidden files stay out of tree unless you add -a.',
+      ],
+      keyIdea: 'Use ls -R in scripts and searches, and tree when you want to read it.',
+      terminal: [{ cmd: 'ls -R projects' }, { cmd: 'tree projects' }],
+    },
+    {
+      label: 'Recap',
+      badge: 'RECAP',
+      title: 'What you can do now',
+      body: [
+        'ls shows names, -a adds hidden files, -l adds details, -h makes sizes readable, -S and -t sort, and -R goes deep.',
+        'Wildcards like *.txt narrow the list.',
+      ],
+      keyIdea: 'Next up: reading what is inside files with cat, less, head and tail.',
+      terminal: [],
+    },
+  ],
+}
