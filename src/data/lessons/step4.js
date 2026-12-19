@@ -3,6 +3,8 @@ import managingFiles from './managing-files'
 import links from './links'
 import archives from './archives-and-compression'
 import searchingText from './searching-text'
+import editingFiles from './editing-files'
+import textProcessing from './text-processing'
 
 // extra lesson data, merged into the course by course.js
 export default {
@@ -11,4 +13,6 @@ export default {
   links,
   'archives-and-compression': archives,
   'searching-text': searchingText,
+  'editing-files': editingFiles,
+  'text-processing': textProcessing,
 }

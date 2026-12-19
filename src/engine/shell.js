@@ -4,6 +4,7 @@ import {
 import { canWrite, clsOf, fmtDate, human, lineText, plural, seg, stamp } from './util'
 import { fileCommands, fileDocs } from './fileops'
 import { searchCommands, searchDocs } from './searchops'
+import { textCommands, textDocs } from './textops'
 
 const OPERATOR_TEXT = 'This practice shell does not support that operator yet.'
 
@@ -66,6 +67,7 @@ const docs = {
   man: { short: 'show the manual page for a command', synopsis: 'man COMMAND', desc: 'Show the full manual for COMMAND.', options: [] },
   ...fileDocs,
   ...searchDocs,
+  ...textDocs,
 }
 
 function helpText(name) {
@@ -492,6 +494,7 @@ const commands = {
 
   ...fileCommands,
   ...searchCommands,
+  ...textCommands,
 
   help: () => ({
     out: [
@@ -500,6 +503,7 @@ const commands = {
       '  touch mkdir rmdir cp mv rm ln readlink',
       '  tar gzip gunzip zip unzip',
       '  grep find locate which whereis',
+      '  nano vim uniq cut tr sed awk diff',
       '  whoami hostname id uname clear man help',
       '',
       'Redirect output into a file with > (replace) or >> (append).',
@@ -512,7 +516,7 @@ const commands = {
 
 /* ---------- output redirection ---------- */
 
-const ERROR_RE = /^(bash|ls|cat|tree|uname|cd|head|tail|wc|sort|cp|mv|rm|mkdir|rmdir|touch|ln|tar|gzip|gunzip|zip|unzip|stat|file|readlink|less|man|sudo|grep|find|locate|which|whereis): |: (No such file or directory|Permission denied|Is a directory|Not a directory|File exists|Directory not empty)$|^Try '/
+const ERROR_RE = /^(bash|ls|cat|tree|uname|cd|head|tail|wc|sort|cp|mv|rm|mkdir|rmdir|touch|ln|tar|gzip|gunzip|zip|unzip|stat|file|readlink|less|man|sudo|grep|find|locate|which|whereis|nano|vim|uniq|cut|tr|sed|awk|diff): |: (No such file or directory|Permission denied|Is a directory|Not a directory|File exists|Directory not empty)$|^Try '/
 
 function resolveWriteTarget(sh, path) {
   const abs = resolve(sh.cwd, path)

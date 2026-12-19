@@ -10,6 +10,8 @@ const SCENES = {
   links: 'links',
   'archives-and-compression': 'parcel',
   'searching-text': 'haystack',
+  'editing-files': 'editor',
+  'text-processing': 'pipeline',
 }
 
 const CAPTIONS = {
@@ -21,6 +23,8 @@ const CAPTIONS = {
   links: 'Two names, one file? Or two copies? And what if one name disappears?',
   parcel: 'Sending hundreds of files one by one is slow. How do you send one smaller thing?',
   haystack: 'Somewhere in these files is the one line you need. Which file is it in?',
+  editor: 'You want to change one line inside a file you already have open.',
+  pipeline: 'The answer is buried in raw data. Can a chain of small tools dig it out?',
   question: 'There is a problem to solve. Step through the lesson to solve it.',
 }
 
@@ -223,6 +227,48 @@ function HaystackScene() {
   )
 }
 
+function EditorScene() {
+  const lines = ['Launch checklist', '- todo: write the privacy page', '- TODO: tell marketing the date', '- done: buy the domain']
+  return (
+    <>
+      <div className="doc-win">
+        <div className="doc-title">nano notes.txt</div>
+        <div className="edit-view">
+          {lines.map((l, i) => (
+            <div className={'edit-line' + (i === 2 ? ' changed' : '')} key={i}>
+              {l}
+              {i === 2 && <span className="edit-cursor blink" />}
+            </div>
+          ))}
+        </div>
+      </div>
+      <div className="scene-badge">
+        <span>SAVED</span>
+        <b className="blink">?</b>
+      </div>
+    </>
+  )
+}
+
+function PipelineScene() {
+  const stages = ['sort', 'uniq -c', 'sort -rn']
+  return (
+    <div className="pipe-row">
+      <div className="pipe-stage pipe-source">raw.txt</div>
+      {stages.flatMap((s, i) => [
+        <span className="pipe-arrow" key={`a${i}`}>
+          →
+        </span>,
+        <div className="pipe-stage" key={s} style={{ animationDelay: `${i * 0.3}s` }}>
+          {s}
+        </div>,
+      ])}
+      <span className="pipe-arrow">→</span>
+      <div className="pipe-stage pipe-result">?</div>
+    </div>
+  )
+}
+
 export default function ProblemScene({ lessonId, speed, paused }) {
   const scene = SCENES[lessonId] ?? 'question'
   return (
@@ -235,6 +281,8 @@ export default function ProblemScene({ lessonId, speed, paused }) {
       {scene === 'links' && <LinksScene />}
       {scene === 'parcel' && <ParcelScene />}
       {scene === 'haystack' && <HaystackScene />}
+      {scene === 'editor' && <EditorScene />}
+      {scene === 'pipeline' && <PipelineScene />}
       {scene === 'question' && <div className="q-big">?</div>}
       <div className="scene-cap">{CAPTIONS[scene]}</div>
     </div>

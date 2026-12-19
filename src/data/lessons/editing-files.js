@@ -1,0 +1,120 @@
+export default {
+  statLabels: ['FILE', 'TOOL', 'SAVED'],
+  suggestions: [
+    'nano notes.txt',
+    'vim notes.txt',
+    'echo "new line" >> notes.txt',
+    'echo "replacement" > notes.txt',
+    'cat notes.txt',
+  ],
+  steps: [
+    {
+      label: 'The question',
+      badge: 'PROBLEM',
+      title: 'How do I change a file without leaving the terminal?',
+      body: [
+        'You can read a file with cat, but reading is not editing. Sooner or later you need to fix a typo, add a line or rewrite a config, and there is no mouse here.',
+        'Linux gives you two different answers: a full-screen editor that takes over the terminal, or a one-line trick using the redirection you already know.',
+      ],
+      keyIdea: 'Two ways to change a file: open a real editor, or redirect text straight into it.',
+      terminal: [],
+    },
+    {
+      label: 'nano',
+      badge: 'COMMAND',
+      title: 'nano: a simple screen editor',
+      body: [
+        'nano FILE takes over the whole terminal screen: it shows the file with its lines, a cursor you move with the arrow keys, and a row of shortcuts at the bottom. ^O writes the file, ^X exits.',
+        'It is the friendliest editor on most systems, and usually the safest default to reach for.',
+      ],
+      keyIdea: '^ means Ctrl. ^O saves (Write Out), ^X exits.',
+      stats: { FILE: 'notes.txt', TOOL: 'nano' },
+      terminal: [{ cmd: 'nano notes.txt' }],
+    },
+    {
+      label: 'A new file',
+      badge: 'COMMAND',
+      title: 'Opening a file that does not exist yet',
+      body: [
+        'nano does not require the file to already exist. Point it at a new name and it opens an empty buffer marked [ New File ], ready for you to type into and save.',
+        'Nothing is created on disk until you actually save. Opening and quitting without saving leaves no trace.',
+      ],
+      keyIdea: 'An editor can create a file, but only once you save it.',
+      stats: { FILE: 'draft.txt', TOOL: 'nano', SAVED: 'not yet' },
+      terminal: [{ cmd: 'nano draft.txt' }],
+    },
+    {
+      label: 'vim',
+      badge: 'COMMAND',
+      title: 'vim: a modal screen editor',
+      body: [
+        'vim FILE also takes over the screen, but it works in modes. It opens in normal mode, where letters are commands, not text. Press i to switch to insert mode and type; press Esc to go back to normal mode.',
+        'To save and quit, go back to normal mode and type :wq (write, then quit). :q! quits without saving if you change your mind.',
+      ],
+      keyIdea: 'Normal mode for commands, insert mode for typing, :wq to save and quit.',
+      stats: { FILE: 'notes.txt', TOOL: 'vim' },
+      terminal: [{ cmd: 'vim notes.txt' }],
+    },
+    {
+      label: 'The limit',
+      badge: 'CONCEPT',
+      title: 'This practice shell cannot type for you',
+      body: [
+        'nano and vim are real, interactive programs: every keystroke matters, and they draw their own screen. A practice shell made of text commands and printed output cannot simulate typing into one, so the steps above only show what the screen would look like.',
+        'For the rest of this lesson, you will edit files for real, the way the earlier lessons already let you: with redirection.',
+      ],
+      keyIdea: 'Everything below this line actually changes files. The editors above only show their screen.',
+      terminal: [],
+    },
+    {
+      label: 'Append with >>',
+      badge: 'COMMAND',
+      title: 'Add a line without opening anything',
+      body: [
+        'echo "text" >> FILE appends one line to the end of FILE, creating it first if it does not exist. It is the fastest way to add a line from a script or a one-off command.',
+        'notes.txt has 4 lines. After the append, cat shows a 5th.',
+      ],
+      keyIdea: '>> adds to the end. The rest of the file is untouched.',
+      stats: { FILE: 'notes.txt', TOOL: 'echo >>', SAVED: 'yes' },
+      terminal: [
+        { cmd: 'cat notes.txt' },
+        { cmd: 'echo "- cp copies, mv renames" >> notes.txt' },
+        { cmd: 'cat notes.txt' },
+      ],
+    },
+    {
+      label: 'Replace with >',
+      badge: 'COMMAND',
+      title: 'Overwrite the whole file',
+      body: [
+        'echo "text" > FILE replaces everything FILE contained with just that one line. draft.txt was an empty [ New File ] a moment ago; this is how it gets real content.',
+        '> is powerful and a little dangerous: there is no undo, and a typo here can erase a file you meant to keep. Use >> when in doubt.',
+      ],
+      keyIdea: '> replaces. >> adds. One keystroke apart, very different results.',
+      stats: { FILE: 'draft.txt', TOOL: 'echo >', SAVED: 'yes' },
+      terminal: [{ cmd: 'echo "draft notes" > draft.txt' }, { cmd: 'cat draft.txt' }],
+    },
+    {
+      label: 'Choosing',
+      badge: 'CONCEPT',
+      title: 'Editor or redirection?',
+      body: [
+        'Changing more than a line, or need to look around the file while you work? Open nano (or vim once you know it). Adding one known line, or writing output from another command into a file? Redirection is faster and scriptable.',
+        'Later lessons use sed to change a line by pattern instead of retyping the whole file, which is often the best of both.',
+      ],
+      keyIdea: 'A quick one-liner: redirection. Anything bigger: a real editor.',
+      terminal: [],
+    },
+    {
+      label: 'Recap',
+      badge: 'RECAP',
+      title: 'What you can do now',
+      body: [
+        'nano and vim open a full-screen editor; nano is the easier start, vim works in normal/insert modes and saves with :wq.',
+        'echo "text" >> FILE appends a line, echo "text" > FILE replaces the whole file. Both work without opening anything.',
+      ],
+      keyIdea: 'Next up: chaining small tools together to reshape text.',
+      terminal: [],
+    },
+  ],
+}

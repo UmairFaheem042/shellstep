@@ -56,3 +56,16 @@
 .hay-file { position: relative; padding: 4px 10px; border: 1.5px solid var(--ink); border-radius: 7px; background: var(--paper); font-size: 11px; animation: jiggle calc(1.6s / var(--speed)) ease-in-out infinite; }
 .hay-file.hit { border-color: var(--red-ink); box-shadow: 0 0 0 2px var(--red-ink) inset; animation: pulse-op calc(1.1s / var(--speed)) ease-in-out infinite; }
 .hay-glass { position: absolute; top: -10px; right: -8px; font-weight: 700; color: var(--red-ink); }
+
+/* editing-files scene: a small editor window with one changed line */
+.edit-view { padding: 8px 12px 10px; font-size: 11px; display: flex; flex-direction: column; gap: 5px; }
+.edit-line { position: relative; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--muted); }
+.edit-line.changed { color: var(--ink); font-weight: 700; }
+.edit-cursor { display: inline-block; width: 2px; height: 11px; margin-left: 2px; background: var(--ink); vertical-align: middle; }
+
+/* text-processing scene: files flowing through a chain of small tools */
+.pipe-row { display: flex; align-items: center; flex-wrap: wrap; justify-content: center; gap: 6px; max-width: 320px; }
+.pipe-stage { padding: 6px 10px; border: 1.5px solid var(--ink); border-radius: 8px; background: var(--paper); font-size: 11px; animation: jiggle calc(1.6s / var(--speed)) ease-in-out infinite; }
+.pipe-stage.pipe-source { background: var(--blue); }
+.pipe-stage.pipe-result { background: var(--purple); font-weight: 700; font-size: 16px; animation: qbounce calc(1.4s / var(--speed)) ease-in-out infinite; }
+.pipe-arrow { font-size: 14px; color: var(--muted); }

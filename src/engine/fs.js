@@ -42,6 +42,7 @@ const USR_BIN_NAMES = [
   'mkdir', 'rmdir', 'cp', 'mv', 'rm', 'ln', 'readlink',
   'tar', 'gzip', 'gunzip', 'zip', 'unzip',
   'grep', 'find', 'locate', 'which', 'whereis',
+  'nano', 'vim', 'uniq', 'cut', 'tr', 'sed', 'awk', 'diff',
 ]
 const MAN_PAGE_NAMES = ['bash', 'cat', 'ls', 'pwd', ...USR_BIN_NAMES]
 

@@ -40,6 +40,14 @@ export const CMD_HINT = {
   locate: 'search a name index of the whole system',
   which: 'show which program a command runs',
   whereis: "show a command's binary and manual page",
+  nano: 'edit a file in a simple screen editor',
+  vim: 'edit a file in a modal screen editor',
+  uniq: 'collapse adjacent duplicate lines',
+  cut: 'pull out columns of text',
+  tr: 'translate or delete characters',
+  sed: 'find and change lines of text',
+  awk: 'pick out and print fields',
+  diff: 'compare two files line by line',
 }
 
 const BUILTIN = new Set(['cd', 'pwd', 'echo', 'help', 'clear'])
@@ -69,6 +77,11 @@ const FLAG_HINT = {
   unzip: { l: 'list only', o: 'overwrite', d: 'destination' },
   grep: { i: 'ignore case', n: 'line numbers', r: 'recursive', v: 'invert match', c: 'count only', l: 'names only', E: 'extended regex' },
   whereis: { b: 'binary only', m: 'manual only' },
+  sort: { r: 'reverse', n: 'numeric sort', u: 'drop duplicates' },
+  uniq: { c: 'show counts', d: 'repeated only', u: 'non-repeated only' },
+  sed: { n: 'no auto-print' },
+  cut: { d: 'the delimiter', f: 'which fields', c: 'which characters' },
+  diff: { q: 'just say if they differ' },
 }
 
 const FIND_PRED_HINT = {
@@ -113,6 +126,14 @@ const KERNEL_TEXT = {
   locate: 'in real life this reads a prebuilt index instead of asking the kernel to walk the disk',
   which: 'asks the kernel to check each folder in PATH',
   whereis: 'asks the kernel to check a fixed set of standard folders',
+  nano: 'asks the kernel to open the file',
+  vim: 'asks the kernel to open the file',
+  uniq: 'asks the kernel to read the input',
+  cut: 'asks the kernel to read the input',
+  tr: 'reads only from standard input, never the kernel’s files directly',
+  sed: 'asks the kernel to open and read the file',
+  awk: 'asks the kernel to open and read the file',
+  diff: 'asks the kernel to open and read both files',
 }
 
 const FS_TEXT = {
@@ -144,6 +165,14 @@ const FS_TEXT = {
   locate: 'the path of every match is printed',
   which: 'the result is the first matching folder in PATH',
   whereis: 'the result is whichever standard folders contain it',
+  nano: 'the file contents come back from disk',
+  vim: 'the file contents come back from disk',
+  uniq: 'each line is compared with the one before it',
+  cut: 'each line is split and the chosen columns are kept',
+  tr: 'each character is checked against the translation table',
+  sed: 'each line is tested against the script and changed if it matches',
+  awk: 'each line is split into fields and the pattern/action runs',
+  diff: 'both files are read and compared line by line',
 }
 
 // tokens for one line: quoted strings, the multi-char operators first, then single-char operators, then plain words
@@ -167,6 +196,8 @@ function parseSegment(toks) {
     if (cmd === 'tar' && (t === '-C' || /^-?[a-zA-Z]*f$/.test(t))) return true
     if (cmd === 'unzip' && t === '-d') return true
     if (cmd === 'find' && t in FIND_PRED_HINT) return true
+    if (cmd === 'cut' && (t === '-d' || t === '-f' || t === '-c')) return true
+    if (cmd === 'awk' && t === '-F') return true
     return false
   }
   const items = rest.slice()
@@ -237,6 +268,7 @@ export function reachFor(cmd, redirect = false) {
   if (redirect) return 3
   if (['uname', 'whoami', 'id', 'hostname'].includes(cmd)) return 2
   if (['echo', 'help'].includes(cmd)) return 1
+  if (cmd === 'tr') return 2
   if (!CMD_HINT[cmd]) return 1
   return 3
 }
@@ -258,11 +290,19 @@ export function argHint(cmd, arg, role = null, parts = null) {
     if (cmd === 'tar' && role === '-C') return 'folder to switch to'
     if (cmd === 'unzip') return 'where to extract'
     if (cmd === 'find') return FIND_PRED_HINT[role] ?? 'a value'
+    if (cmd === 'cut') return role === '-d' ? 'the delimiter between fields' : role === '-f' ? 'which fields to keep' : 'which characters to keep'
+    if (cmd === 'awk' && role === '-F') return 'the field separator'
   }
   if (cmd === 'find' && !role) return 'where to start searching'
   if (cmd === 'which' || cmd === 'whereis') return 'which command'
   if (cmd === 'locate') return 'text to search for in every path'
   if (cmd === 'grep' && parts) return parts.args[0] === arg ? 'the pattern to search for' : 'file to search in'
+  if (cmd === 'sed' && parts) return parts.args[0] === arg ? 'the sed script' : 'file to change'
+  if (cmd === 'awk' && parts) return parts.args[0] === arg ? 'the awk program' : 'file to read'
+  if (cmd === 'tr' && parts) return parts.args.indexOf(arg) === 0 ? 'characters to translate (or delete) from' : 'characters to translate to'
+  if (cmd === 'uniq') return 'file to scan for duplicate lines'
+  if (cmd === 'diff' && parts) return parts.args.indexOf(arg) === 0 ? 'the first file' : 'the second file'
+  if ((cmd === 'nano' || cmd === 'vim') && arg) return 'the file to edit'
   if (/[*?]/.test(arg)) return 'pattern (the shell expands it)'
   if (cmd === 'echo') return 'text to print'
   if (cmd === 'man') return 'which manual page'
