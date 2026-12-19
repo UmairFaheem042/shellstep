@@ -9,6 +9,7 @@ const SCENES = {
   'managing-files': 'messy',
   links: 'links',
   'archives-and-compression': 'parcel',
+  'searching-text': 'haystack',
 }
 
 const CAPTIONS = {
@@ -19,6 +20,7 @@ const CAPTIONS = {
   messy: 'Files pile up. You need to create, copy, move and delete them on purpose.',
   links: 'Two names, one file? Or two copies? And what if one name disappears?',
   parcel: 'Sending hundreds of files one by one is slow. How do you send one smaller thing?',
+  haystack: 'Somewhere in these files is the one line you need. Which file is it in?',
   question: 'There is a problem to solve. Step through the lesson to solve it.',
 }
 
@@ -200,6 +202,27 @@ function ParcelScene() {
   )
 }
 
+function HaystackScene() {
+  const files = ['notes.txt', 'app.log', 'README.md', 'config.yml', 'deploy.sh', 'error.log', 'data.csv', 'backup.sh', 'access.log']
+  const hitIndex = 5
+  return (
+    <>
+      <div className="hay">
+        {files.map((n, i) => (
+          <div className={'hay-file' + (i === hitIndex ? ' hit' : '')} key={n} style={{ animationDelay: `${i * 0.18}s` }}>
+            {n}
+            {i === hitIndex && <span className="hay-glass">?</span>}
+          </div>
+        ))}
+      </div>
+      <div className="scene-badge">
+        <span>MATCHES</span>
+        <b className="blink">?</b>
+      </div>
+    </>
+  )
+}
+
 export default function ProblemScene({ lessonId, speed, paused }) {
   const scene = SCENES[lessonId] ?? 'question'
   return (
@@ -211,6 +234,7 @@ export default function ProblemScene({ lessonId, speed, paused }) {
       {scene === 'messy' && <MessyScene />}
       {scene === 'links' && <LinksScene />}
       {scene === 'parcel' && <ParcelScene />}
+      {scene === 'haystack' && <HaystackScene />}
       {scene === 'question' && <div className="q-big">?</div>}
       <div className="scene-cap">{CAPTIONS[scene]}</div>
     </div>

@@ -19,7 +19,7 @@ const touchParent = (parent, t) => {
 }
 
 // short options (bundled like -rf) and a few long ones
-function parseFlags(cmd, args, short, long = {}) {
+export function parseFlags(cmd, args, short, long = {}) {
   const flags = new Set()
   const rest = []
   let end = false

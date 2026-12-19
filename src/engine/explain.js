@@ -35,6 +35,11 @@ export const CMD_HINT = {
   unzip: 'open a zip archive',
   sudo: 'run as the administrator',
   sort: 'sort lines of text',
+  grep: 'search text with a pattern',
+  find: 'search for files by name, type, size or age',
+  locate: 'search a name index of the whole system',
+  which: 'show which program a command runs',
+  whereis: "show a command's binary and manual page",
 }
 
 const BUILTIN = new Set(['cd', 'pwd', 'echo', 'help', 'clear'])
@@ -62,6 +67,15 @@ const FLAG_HINT = {
   gunzip: { k: 'keep original', v: 'verbose' },
   zip: { r: 'recurse into folders' },
   unzip: { l: 'list only', o: 'overwrite', d: 'destination' },
+  grep: { i: 'ignore case', n: 'line numbers', r: 'recursive', v: 'invert match', c: 'count only', l: 'names only', E: 'extended regex' },
+  whereis: { b: 'binary only', m: 'manual only' },
+}
+
+const FIND_PRED_HINT = {
+  '-name': 'match the file name',
+  '-type': 'f file, d directory, l symlink',
+  '-size': 'match the size',
+  '-mtime': 'match how many days old',
 }
 
 const KERNEL_TEXT = {
@@ -94,6 +108,11 @@ const KERNEL_TEXT = {
   gunzip: 'asks the kernel to read the .gz file and write the original',
   zip: 'asks the kernel to read files and write the zip archive',
   unzip: 'asks the kernel to read the archive and create files',
+  grep: 'asks the kernel to open and read each file',
+  find: 'asks the kernel to list each directory it walks through',
+  locate: 'in real life this reads a prebuilt index instead of asking the kernel to walk the disk',
+  which: 'asks the kernel to check each folder in PATH',
+  whereis: 'asks the kernel to check a fixed set of standard folders',
 }
 
 const FS_TEXT = {
@@ -120,6 +139,11 @@ const FS_TEXT = {
   gunzip: 'the .gz file is read and the original is written back',
   zip: 'the files are read, shrunk and packed into one file',
   unzip: 'the files are written out to disk',
+  grep: 'each line is read and compared against the pattern',
+  find: 'every directory entry below is read and tested against the predicates',
+  locate: 'the path of every match is printed',
+  which: 'the result is the first matching folder in PATH',
+  whereis: 'the result is whichever standard folders contain it',
 }
 
 // tokens for one line: quoted strings, the multi-char operators first, then single-char operators, then plain words
@@ -142,6 +166,7 @@ function parseSegment(toks) {
     if ((cmd === 'head' || cmd === 'tail') && (t === '-n' || t === '-c')) return true
     if (cmd === 'tar' && (t === '-C' || /^-?[a-zA-Z]*f$/.test(t))) return true
     if (cmd === 'unzip' && t === '-d') return true
+    if (cmd === 'find' && t in FIND_PRED_HINT) return true
     return false
   }
   const items = rest.slice()
@@ -220,6 +245,7 @@ export function optionHint(cmd, opt) {
   if (opt === '--help') return 'show usage'
   if (opt.startsWith('--')) return 'long option'
   if (/^-\d+$/.test(opt)) return 'number of lines'
+  if (cmd === 'find') return FIND_PRED_HINT[opt] ?? 'changes behaviour'
   const map = FLAG_HINT[cmd] || {}
   const parts = opt.slice(1).split('').map((ch) => map[ch]).filter(Boolean)
   return parts.length ? parts.join(' + ') : 'changes behaviour'
@@ -231,7 +257,12 @@ export function argHint(cmd, arg, role = null, parts = null) {
     if (cmd === 'tar' && role.endsWith('f')) return 'the archive file'
     if (cmd === 'tar' && role === '-C') return 'folder to switch to'
     if (cmd === 'unzip') return 'where to extract'
+    if (cmd === 'find') return FIND_PRED_HINT[role] ?? 'a value'
   }
+  if (cmd === 'find' && !role) return 'where to start searching'
+  if (cmd === 'which' || cmd === 'whereis') return 'which command'
+  if (cmd === 'locate') return 'text to search for in every path'
+  if (cmd === 'grep' && parts) return parts.args[0] === arg ? 'the pattern to search for' : 'file to search in'
   if (/[*?]/.test(arg)) return 'pattern (the shell expands it)'
   if (cmd === 'echo') return 'text to print'
   if (cmd === 'man') return 'which manual page'
@@ -383,7 +414,7 @@ export function progressFrac(plan, idx) {
   return upto / total
 }
 
-const ERROR_LINE = /^(bash|ls|cat|tree|uname|cd|head|tail|wc|sort|cp|mv|rm|mkdir|rmdir|touch|ln|tar|gzip|gunzip|zip|unzip|stat|file|readlink|less|man|sudo): |: (No such file or directory|Permission denied|Is a directory|Not a directory|File exists|Directory not empty)$|^No manual entry|^\s*zip (error|warning)/
+const ERROR_LINE = /^(bash|ls|cat|tree|uname|cd|head|tail|wc|sort|cp|mv|rm|mkdir|rmdir|touch|ln|tar|gzip|gunzip|zip|unzip|stat|file|readlink|less|man|sudo|grep|find|locate|which|whereis): |: (No such file or directory|Permission denied|Is a directory|Not a directory|File exists|Directory not empty)$|^No manual entry|^\s*zip (error|warning)/
 export const isErrorLine = (line) => typeof line === 'string' && ERROR_LINE.test(line)
 
 const OP_CAPTION = {

@@ -3,6 +3,7 @@ import {
 } from './fs'
 import { canWrite, clsOf, fmtDate, human, lineText, plural, seg, stamp } from './util'
 import { fileCommands, fileDocs } from './fileops'
+import { searchCommands, searchDocs } from './searchops'
 
 const OPERATOR_TEXT = 'This practice shell does not support that operator yet.'
 
@@ -64,6 +65,7 @@ const docs = {
   clear: { short: 'clear the terminal screen', synopsis: 'clear', desc: 'Clear the screen. Ctrl+L does the same.', options: [] },
   man: { short: 'show the manual page for a command', synopsis: 'man COMMAND', desc: 'Show the full manual for COMMAND.', options: [] },
   ...fileDocs,
+  ...searchDocs,
 }
 
 function helpText(name) {
@@ -71,7 +73,7 @@ function helpText(name) {
   const out = [`Usage: ${x.synopsis}`, x.desc]
   if (x.options.length) {
     out.push('', 'Options:')
-    x.options.forEach(([flag, text]) => out.push(`  ${flag.padEnd(8)}${text}`))
+    x.options.forEach(([flag, text]) => out.push(`  ${flag.padEnd(9)}${text}`))
   }
   return out
 }
@@ -81,7 +83,7 @@ function manText(name) {
   const out = ['NAME', `    ${name} - ${x.short}`, '', 'SYNOPSIS', `    ${x.synopsis}`, '', 'DESCRIPTION', `    ${x.desc}`]
   if (x.options.length) {
     out.push('', 'OPTIONS')
-    x.options.forEach(([flag, text]) => out.push(`    ${flag.padEnd(8)}${text}`))
+    x.options.forEach(([flag, text]) => out.push(`    ${flag.padEnd(9)}${text}`))
   }
   out.push('', '(in a real terminal man opens a pager: press q to quit)')
   return out
@@ -489,6 +491,7 @@ const commands = {
   },
 
   ...fileCommands,
+  ...searchCommands,
 
   help: () => ({
     out: [
@@ -496,6 +499,7 @@ const commands = {
       '  pwd cd ls tree echo cat less head tail wc sort file stat',
       '  touch mkdir rmdir cp mv rm ln readlink',
       '  tar gzip gunzip zip unzip',
+      '  grep find locate which whereis',
       '  whoami hostname id uname clear man help',
       '',
       'Redirect output into a file with > (replace) or >> (append).',
@@ -508,7 +512,7 @@ const commands = {
 
 /* ---------- output redirection ---------- */
 
-const ERROR_RE = /^(bash|ls|cat|tree|uname|cd|head|tail|wc|sort|cp|mv|rm|mkdir|rmdir|touch|ln|tar|gzip|gunzip|zip|unzip|stat|file|readlink|less|man|sudo): |: (No such file or directory|Permission denied|Is a directory|Not a directory|File exists|Directory not empty)$|^Try '/
+const ERROR_RE = /^(bash|ls|cat|tree|uname|cd|head|tail|wc|sort|cp|mv|rm|mkdir|rmdir|touch|ln|tar|gzip|gunzip|zip|unzip|stat|file|readlink|less|man|sudo|grep|find|locate|which|whereis): |: (No such file or directory|Permission denied|Is a directory|Not a directory|File exists|Directory not empty)$|^Try '/
 
 function resolveWriteTarget(sh, path) {
   const abs = resolve(sh.cwd, path)

@@ -31,6 +31,19 @@ const f = (content = '', o = {}) => ({
 
 const R = { owner: 'root', group: 'root' }
 const bin = (size) => f('', { ...R, mode: 'rwxr-xr-x', size, binary: true })
+const man = () => f('', { ...R, size: 2200, binary: true })
+
+// every command below is a plain program somewhere on disk: /usr/bin holds most of them
+// (bash, cat, ls and pwd already live in /bin above). which/whereis/locate read this
+// real layout instead of a separate hardcoded table.
+const USR_BIN_NAMES = [
+  'tree', 'echo', 'whoami', 'hostname', 'id', 'uname', 'clear', 'man',
+  'less', 'head', 'tail', 'wc', 'sort', 'file', 'stat', 'touch',
+  'mkdir', 'rmdir', 'cp', 'mv', 'rm', 'ln', 'readlink',
+  'tar', 'gzip', 'gunzip', 'zip', 'unzip',
+  'grep', 'find', 'locate', 'which', 'whereis',
+]
+const MAN_PAGE_NAMES = ['bash', 'cat', 'ls', 'pwd', ...USR_BIN_NAMES]
 
 const APP_LOG = [
   '2026-12-14 08:00:01 INFO  server started on port 8080',
@@ -149,8 +162,51 @@ export function createFs() {
                   },
                   { mtime: '2026-12-06 16:00' }
                 ),
+                site: d(
+                  {
+                    'README.md': f('# site\n\nA tiny demo project used for practicing search commands.\nTODO: write real instructions here.\n', {
+                      mtime: '2026-12-10 09:00',
+                    }),
+                    'index.html': f(
+                      '<!doctype html>\n<html>\n  <head><title>Demo site</title></head>\n  <body>\n    <!-- TODO: replace placeholder content -->\n    <h1>Hello</h1>\n  </body>\n</html>\n',
+                      { mtime: '2026-12-10 09:05' }
+                    ),
+                    'style.css': f('body {\n  font-family: sans-serif;\n  margin: 0;\n}\n/* FIXME: no dark mode yet */\n', {
+                      mtime: '2026-12-10 09:10',
+                    }),
+                    'config.yml': f('port: 3000\nenv: development\n# TODO: set env to production before shipping\n', {
+                      mtime: '2026-12-10 09:15',
+                    }),
+                    'app.js': f('console.log("site running")\n// TODO: add error handling\n// FIXME: this leaks a listener on reload\n', {
+                      mtime: '2026-12-10 09:20',
+                    }),
+                    'notes.txt': f('Launch checklist\n- todo: write the privacy page\n- TODO: tell marketing the date\n- done: buy the domain\n', {
+                      mtime: '2026-12-10 09:25',
+                    }),
+                    scripts: d(
+                      {
+                        'deploy.sh': f('#!/bin/bash\necho "deploying site"\n# TODO: add a rollback step\n', {
+                          mode: 'rwxr-xr-x',
+                          mtime: '2026-12-10 09:30',
+                        }),
+                        'setup.sh': f('#!/bin/bash\necho "installing dependencies"\n', {
+                          mode: 'rwxr-xr-x',
+                          mtime: '2026-12-10 09:35',
+                        }),
+                      },
+                      { mtime: '2026-12-10 09:35' }
+                    ),
+                    data: d(
+                      {
+                        'users.csv': f('id,name,plan\n1,Ada,pro\n2,Grace,free\n3,Linus,pro\n', { mtime: '2026-12-10 09:40' }),
+                      },
+                      { mtime: '2026-12-10 09:40' }
+                    ),
+                  },
+                  { mtime: '2026-12-10 09:40' }
+                ),
               },
-              { mtime: '2026-12-06 16:00' }
+              { mtime: '2026-12-10 09:40' }
             ),
             'todo.md': f('# Todo\n- [ ] finish the Linux course\n', { mtime: '2026-12-11 09:00' }),
           }),
@@ -161,7 +217,14 @@ export function createFs() {
       proc: d({ cpuinfo: f('', { ...R, size: 0 }), meminfo: f('', { ...R, size: 0 }) }, R),
       root: d({}, { ...R, mode: 'rwx------', deny: true }),
       tmp: d({}, { ...R, mode: 'rwxrwxrwt' }),
-      usr: d({ bin: d({}, R), lib: d({}, R), share: d({}, R) }, R),
+      usr: d(
+        {
+          bin: d(Object.fromEntries(USR_BIN_NAMES.map((name) => [name, bin(40000)])), R),
+          lib: d({}, R),
+          share: d({ man: d({ man1: d(Object.fromEntries(MAN_PAGE_NAMES.map((name) => [name + '.1.gz', man()])), R) }, R) }, R),
+        },
+        R
+      ),
       var: d(
         {
           log: d(
@@ -178,7 +241,15 @@ export function createFs() {
                     sample: true,
                     mtime: '2026-12-14 09:12',
                   }),
-                  'error.log': f('', R),
+                  'error.log': f(
+                    [
+                      '2026/12/14 08:05:50 [error] 412#412: *1 connect() failed (111: Connection refused) while connecting to upstream, client: 10.0.0.9, server: _, request: "GET /api/orders HTTP/1.1"',
+                      '2026/12/14 08:12:10 [warn] 412#412: *2 upstream server temporarily disabled while reading response header from upstream',
+                      '2026/12/14 08:31:58 [error] 412#412: *3 upstream timed out (110: Connection timed out) while reading response header from upstream',
+                      '2026/12/14 09:02:41 [warn] 412#412: *4 conflicting server name "_" on 0.0.0.0:80, ignored',
+                    ].join('\n') + '\n',
+                    { ...R, mtime: '2026-12-14 09:05' }
+                  ),
                 },
                 R
               ),
