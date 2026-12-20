@@ -1,3 +1,5 @@
+import { defaultMode, getIdentity } from './identity'
+
 export const HOME = '/home/dev'
 
 export const cmpName = (a, b) => {
@@ -43,6 +45,7 @@ const USR_BIN_NAMES = [
   'tar', 'gzip', 'gunzip', 'zip', 'unzip',
   'grep', 'find', 'locate', 'which', 'whereis',
   'nano', 'vim', 'uniq', 'cut', 'tr', 'sed', 'awk', 'diff',
+  'chmod', 'chown', 'sudo', 'su', 'passwd',
 ]
 const MAN_PAGE_NAMES = ['bash', 'cat', 'ls', 'pwd', ...USR_BIN_NAMES]
 
@@ -216,7 +219,7 @@ export function createFs() {
       ),
       lib: d({ 'libc.so.6': f('', { ...R, mode: 'rwxr-xr-x', size: 2125328, binary: true }) }, R),
       proc: d({ cpuinfo: f('', { ...R, size: 0 }), meminfo: f('', { ...R, size: 0 }) }, R),
-      root: d({}, { ...R, mode: 'rwx------', deny: true }),
+      root: d({}, { ...R, mode: 'rwx------' }),
       tmp: d({}, { ...R, mode: 'rwxrwxrwt' }),
       usr: d(
         {
@@ -270,9 +273,13 @@ export function createFs() {
 
 /* ---------- node factories (used by commands that change the filesystem) ---------- */
 
-const base = (root, o) => ({ mode: 'rw-r--r--', owner: 'dev', group: 'dev', mtime: '', ino: root.nextIno++, born: true, ...o })
+// new nodes belong to whoever is running the command, with a mode from the umask
+const base = (root, o) => {
+  const me = getIdentity()
+  return { mode: defaultMode(false), owner: me.name, group: me.group, mtime: '', ino: root.nextIno++, born: true, ...o }
+}
 export const newFile = (root, content = '', o = {}) => ({ type: 'file', content, size: content.length, ...base(root, o) })
-export const newDir = (root, o = {}) => ({ type: 'dir', children: {}, size: 4096, ...base(root, { mode: 'rwxr-xr-x', ...o }) })
+export const newDir = (root, o = {}) => ({ type: 'dir', children: {}, size: 4096, ...base(root, { mode: defaultMode(true), ...o }) })
 export const newLink = (root, target, o = {}) => ({
   type: 'link',
   target,
@@ -282,9 +289,9 @@ export const newLink = (root, target, o = {}) => ({
 
 // deep copy with fresh inode numbers; `when` (optional) replaces every mtime
 export function cloneNode(root, node, when) {
-  const c = { ...node, ino: root.nextIno++, born: true, owner: 'dev', group: 'dev' }
+  const me = getIdentity()
+  const c = { ...node, ino: root.nextIno++, born: true, owner: me.name, group: me.group }
   delete c.nlink
-  delete c.deny
   if (when) c.mtime = when
   if (node.type === 'dir') {
     c.children = {}
@@ -363,5 +370,6 @@ export function realPath(root, abs, depth = 0) {
   return cur || '/'
 }
 
-export const toDisplay = (abs) =>
-  abs === HOME ? '~' : abs.startsWith(HOME + '/') ? '~' + abs.slice(HOME.length) : abs
+// the prompt form of a path: the user's own home shows as ~
+export const toDisplay = (abs, home = HOME) =>
+  abs === home ? '~' : abs.startsWith(home + '/') ? '~' + abs.slice(home.length) : abs

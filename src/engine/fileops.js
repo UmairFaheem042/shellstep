@@ -2,7 +2,8 @@
 // shell.js merges `fileCommands` and `fileDocs` into its own tables.
 
 import { cloneNode, cmpName, getNode, newDir, newFile, newLink, normalize, realPath, resolve, splitPath } from './fs'
-import { canWrite, plural, stamp } from './util'
+import { canRead, canWrite, plural, stamp } from './util'
+import { gidOfGroup, uidOf } from './usersops'
 
 const err = (...lines) => ({ out: lines, fail: true })
 const baseName = (p) => {
@@ -212,6 +213,7 @@ function headTail(cmd, sh, args, stdin) {
     const node = getNode(sh.fs, absOf(sh, a))
     if (!node) return out.push(`${cmd}: cannot open '${a}' for reading: No such file or directory`)
     if (node.type === 'dir') return out.push(`${cmd}: error reading '${a}': Is a directory`)
+    if (!canRead(node)) return out.push(`${cmd}: cannot open '${a}' for reading: Permission denied`)
     if (node.binary) return out.push(`${cmd}: ${a}: binary file (contents not shown here)`)
     if (files.length > 1) {
       if (out.length) out.push('')
@@ -678,6 +680,7 @@ export const fileCommands = {
       const node = getNode(sh.fs, absOf(sh, a))
       if (!node) out.push(`cat: ${a}: No such file or directory`)
       else if (node.type === 'dir') out.push(`cat: ${a}: Is a directory`)
+      else if (!canRead(node)) out.push(`cat: ${a}: Permission denied`)
       else if (node.binary) out.push(`cat: ${a}: binary file (contents not shown here)`)
       else {
         emit(linesOf(node))
@@ -700,6 +703,7 @@ export const fileCommands = {
         const node = getNode(sh.fs, absOf(sh, a))
         if (!node) return err(`sort: cannot read: ${a}: No such file or directory`)
         if (node.type === 'dir') return err(`sort: read failed: ${a}: Is a directory`)
+        if (!canRead(node)) return err(`sort: cannot read: ${a}: Permission denied`)
         lines.push(...linesOf(node))
       }
     } else if (stdin !== null) {
@@ -735,6 +739,7 @@ export const fileCommands = {
       const node = getNode(sh.fs, absOf(sh, a))
       if (!node) out.push(`wc: ${a}: No such file or directory`)
       else if (node.type === 'dir') out.push(`wc: ${a}: Is a directory`)
+      else if (!canRead(node)) out.push(`wc: ${a}: Permission denied`)
       else rows.push({ name: a, ...countsOf(node) })
     }
     const total = { name: 'total', lines: 0, words: 0, bytes: 0 }
@@ -752,6 +757,7 @@ export const fileCommands = {
     const node = getNode(sh.fs, absOf(sh, a))
     if (!node) return err(`${a}: No such file or directory`)
     if (node.type === 'dir') return err(`${a} is a directory`)
+    if (!canRead(node)) return err(`${a}: Permission denied`)
     if (node.binary) return err(`${a} may be a binary file.  See it anyway? (not shown here)`)
     const out = [...linesOf(node)]
     if (node.sample) out.push(`[practice shell: a sample of ${node.lines} lines]`)
@@ -784,8 +790,8 @@ export const fileCommands = {
       const blocks = node.type === 'link' ? 0 : node.size === 0 ? 0 : Math.max(8, Math.ceil(node.size / 4096) * 8)
       const perms = `${typeChar(node)}${node.mode}`
       const links = node.type === 'dir' ? 2 + Object.values(node.children).filter((c) => c.type === 'dir').length : node.nlink ?? 1
-      const uid = node.owner === 'dev' ? '1000' : '0'
-      const gid = node.group === 'dev' ? '1000' : '0'
+      const uid = String(uidOf(sh, node.owner))
+      const gid = String(gidOfGroup(sh, node.group))
       out.push(
         node.type === 'link' ? `  File: ${a} -> ${node.target}` : `  File: ${a}`,
         `  Size: ${String(node.size).padEnd(10)} Blocks: ${String(blocks).padEnd(8)} IO Block: 4096   ${kind}`,
@@ -932,6 +938,10 @@ export const fileCommands = {
       }
       if (srcNode.type === 'dir' && !recursive) {
         out.push(`cp: -r not specified; omitting directory '${src}'`)
+        continue
+      }
+      if (srcNode.type === 'file' && !canRead(srcNode)) {
+        out.push(`cp: cannot open '${src}' for reading: Permission denied`)
         continue
       }
       const name = baseName(srcAbs)
@@ -1174,8 +1184,5 @@ export const fileCommands = {
   gunzip: (sh, args) => gzipCommand(sh, args, true),
   zip: (sh, args) => zipCommand(sh, args),
   unzip: (sh, args) => unzipCommand(sh, args),
-
-  sudo: () =>
-    err('sudo: this practice shell cannot run commands as root. That comes in the "Users and permissions" lesson.'),
 }
 

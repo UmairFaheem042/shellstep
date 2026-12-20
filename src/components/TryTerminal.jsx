@@ -19,10 +19,11 @@ export default function TryTerminal({ shell, suggestions, onRun }) {
   }, [entries])
 
   const run = (cmd) => {
-    const cwdLabel = toDisplay(shell.cwd)
+    const cwdLabel = toDisplay(shell.cwd, shell.home)
+    const userLabel = shell.user
     const res = shell.exec(cmd)
     if (res.clear) setEntries([])
-    else setEntries((e) => [...e, { cwd: cwdLabel, cmd, out: res.out }])
+    else setEntries((e) => [...e, { cwd: cwdLabel, user: userLabel, cmd, out: res.out }])
     if (cmd.trim()) setHistory((h) => [...h, cmd])
     setHIdx(-1)
     setInput('')
@@ -54,7 +55,7 @@ export default function TryTerminal({ shell, suggestions, onRun }) {
       const r = shell.complete(input)
       if (r.line !== input) setInput(r.line)
       else if (r.options.length > 1) {
-        setEntries((es) => [...es, { cwd: toDisplay(shell.cwd), cmd: input, out: [r.options.join('  ')] }])
+        setEntries((es) => [...es, { cwd: toDisplay(shell.cwd, shell.home), user: shell.user, cmd: input, out: [r.options.join('  ')] }])
       }
     } else if (e.ctrlKey && e.key.toLowerCase() === 'l') {
       e.preventDefault()
@@ -68,7 +69,7 @@ export default function TryTerminal({ shell, suggestions, onRun }) {
         <span className="dot r" />
         <span className="dot y" />
         <span className="dot g" />
-        <span className="terminal-title">dev@linux: your turn</span>
+        <span className="terminal-title">{shell.user}@linux: your turn</span>
       </div>
 
       <div className="chips">
@@ -91,7 +92,7 @@ export default function TryTerminal({ shell, suggestions, onRun }) {
         {entries.map((en, i) => (
           <div key={i} className="term-block">
             <div>
-              <Prompt cwd={en.cwd} /> <span className="cmd">{en.cmd}</span>
+              <Prompt cwd={en.cwd} user={en.user} /> <span className="cmd">{en.cmd}</span>
             </div>
             {en.out.map((o, j) => (
               <Out key={j} line={o} />
@@ -99,7 +100,7 @@ export default function TryTerminal({ shell, suggestions, onRun }) {
           </div>
         ))}
         <div className="input-line">
-          <Prompt cwd={toDisplay(shell.cwd)} />
+          <Prompt cwd={toDisplay(shell.cwd, shell.home)} user={shell.user} />
           <input
             ref={inputRef}
             className="term-input"

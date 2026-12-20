@@ -4,6 +4,7 @@
 
 import { cmpName, getNode, normalize, resolve } from './fs'
 import { parseFlags } from './fileops'
+import { canRead } from './util'
 
 const err = (...lines) => ({ out: lines, fail: true })
 const absOf = (sh, p) => resolve(sh.cwd, p)
@@ -74,11 +75,15 @@ function collectGrepFiles(sh, abs, label, out) {
   const node = getNode(sh.fs, abs, false)
   if (!node) return
   if (node.type === 'dir') {
+    if (!canRead(node)) {
+      out.push({ label, denied: true })
+      return
+    }
     for (const name of Object.keys(node.children).sort(cmpName)) {
       collectGrepFiles(sh, normalize(abs + '/' + name), label.endsWith('/') ? label + name : label + '/' + name, out)
     }
   } else if (node.type === 'file') {
-    out.push({ label, node })
+    out.push(canRead(node) ? { label, node } : { label, denied: true })
   }
 }
 
@@ -122,7 +127,15 @@ export const grep = (sh, args, stdin) => {
         }
         const collected = []
         collectGrepFiles(sh, abs, a.replace(/\/+$/, '') || a, collected)
-        collected.forEach((c) => fileList.push({ label: c.label, lines: linesOf(c.node) }))
+        collected.forEach((c) => {
+          if (c.denied) {
+            fileList.push({ label: c.label, lines: null, error: `grep: ${c.label}: Permission denied` })
+            hadError = true
+          } else fileList.push({ label: c.label, lines: linesOf(c.node) })
+        })
+      } else if (!canRead(node)) {
+        fileList.push({ label: a, lines: null, error: `grep: ${a}: Permission denied` })
+        hadError = true
       } else {
         fileList.push({ label: a, lines: linesOf(node) })
       }
@@ -238,7 +251,7 @@ export const find = (sh, args) => {
   const walk = (node, abs, label) => {
     if (matches(node, label)) out.push(label)
     if (node.type !== 'dir') return
-    if (node.deny) {
+    if (!canRead(node)) {
       out.push(`find: '${label}': Permission denied`)
       hadError = true
       return

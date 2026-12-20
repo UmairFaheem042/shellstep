@@ -69,3 +69,9 @@
 .pipe-stage.pipe-source { background: var(--blue); }
 .pipe-stage.pipe-result { background: var(--purple); font-weight: 700; font-size: 16px; animation: qbounce calc(1.4s / var(--speed)) ease-in-out infinite; }
 .pipe-arrow { font-size: 14px; color: var(--muted); }
+
+/* users-and-permissions scene: people on one side, files on the other, unknown permissions between */
+.lock-col { display: flex; flex-direction: column; gap: 8px; }
+.lock-user, .lock-file { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 6px 12px; border: 1.5px solid var(--ink); border-radius: 8px; background: var(--paper); font-size: 11px; animation: jiggle calc(1.6s / var(--speed)) ease-in-out infinite; }
+.lock-user { background: var(--blue); font-weight: 700; }
+.lock-q { font-weight: 700; color: var(--red-ink); letter-spacing: 0.08em; }

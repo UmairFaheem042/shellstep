@@ -33,7 +33,14 @@ export const CMD_HINT = {
   gunzip: 'decompress a file',
   zip: 'make a zip archive',
   unzip: 'open a zip archive',
-  sudo: 'run as the administrator',
+  sudo: 'run one command as root',
+  su: 'switch to another user',
+  exit: 'leave the su session',
+  chmod: 'change who may read, write or run',
+  chown: 'change the owner and group',
+  umask: 'show or set the default permission mask',
+  passwd: 'change a password',
+  useradd: 'create a new user',
   sort: 'sort lines of text',
   grep: 'search text with a pattern',
   find: 'search for files by name, type, size or age',
@@ -50,7 +57,7 @@ export const CMD_HINT = {
   diff: 'compare two files line by line',
 }
 
-const BUILTIN = new Set(['cd', 'pwd', 'echo', 'help', 'clear'])
+const BUILTIN = new Set(['cd', 'pwd', 'echo', 'help', 'clear', 'umask', 'exit'])
 export const NODE_IDS = ['terminal', 'shell', 'kernel', 'fs']
 
 const FLAG_HINT = {
@@ -82,6 +89,12 @@ const FLAG_HINT = {
   sed: { n: 'no auto-print' },
   cut: { d: 'the delimiter', f: 'which fields', c: 'which characters' },
   diff: { q: 'just say if they differ' },
+  id: { u: 'user id only', g: 'group id only', G: 'all group ids', n: 'names, not numbers' },
+  chmod: { R: 'recursive', v: 'verbose' },
+  chown: { R: 'recursive', v: 'verbose' },
+  umask: { S: 'show it as letters' },
+  sudo: { u: 'run as this user' },
+  useradd: { m: 'create the home folder', s: 'login shell', g: 'primary group', G: 'extra groups' },
 }
 
 const FIND_PRED_HINT = {
@@ -98,7 +111,15 @@ const KERNEL_TEXT = {
   man: 'asks the kernel to open the manual page',
   uname: 'asks the kernel for its name and version',
   whoami: 'asks the kernel which user owns this process',
-  id: 'asks the kernel for your user and group ids',
+  id: 'asks the kernel for the user and group ids of this process',
+  chmod: 'asks the kernel to change the permission bits (only the owner or root may)',
+  chown: 'asks the kernel to change the owner (only root may give a file away)',
+  umask: 'the shell stores the mask and applies it to every file it creates after this',
+  su: 'the shell starts a new session that runs as the other user',
+  exit: 'the shell goes back to the session you were in before',
+  passwd: 'asks the system to store a new password hash for the user',
+  useradd: 'asks the system to add a line to /etc/passwd (only root may)',
+  sudo: 'the kernel checks the sudo rules, then runs the command as root',
   hostname: 'asks the kernel for the machine name',
   cd: "asks the kernel to change this process's directory",
   less: 'asks the kernel to open and read the file',
@@ -173,6 +194,15 @@ const FS_TEXT = {
   sed: 'each line is tested against the script and changed if it matches',
   awk: 'each line is split into fields and the pattern/action runs',
   diff: 'both files are read and compared line by line',
+  whoami: 'the user name is looked up from the user id',
+  id: 'the ids are looked up in the account files',
+  chmod: 'the permission bits stored in the inode change: the data does not',
+  chown: 'the owner and group stored in the inode change: the data does not',
+  umask: 'nothing on disk changes yet: the mask only matters for files created later',
+  su: 'the account is looked up in /etc/passwd',
+  exit: 'nothing on disk changes',
+  passwd: 'the new password hash is stored for the account',
+  useradd: 'a new line is added to /etc/passwd, and a home folder with -m',
 }
 
 // tokens for one line: quoted strings, the multi-char operators first, then single-char operators, then plain words
@@ -198,6 +228,8 @@ function parseSegment(toks) {
     if (cmd === 'find' && t in FIND_PRED_HINT) return true
     if (cmd === 'cut' && (t === '-d' || t === '-f' || t === '-c')) return true
     if (cmd === 'awk' && t === '-F') return true
+    if (cmd === 'sudo' && t === '-u') return true
+    if (cmd === 'useradd' && (t === '-s' || t === '-g' || t === '-G')) return true
     return false
   }
   const items = rest.slice()
@@ -219,7 +251,11 @@ function parseSegment(toks) {
       i++
       continue
     }
-    if (isOpt(t)) {
+    // after sudo's own -u USER, everything belongs to the command it runs: sudo ls -l
+    const sudoInner = cmd === 'sudo' && roles.includes(null)
+    // chmod -x file: a leading -x is a MODE, not an option
+    const chmodMode = cmd === 'chmod' && !args.length && /^-[rwxXst]+$/.test(t)
+    if (isOpt(t) && !sudoInner && !chmodMode) {
       options.push(t)
       if (cmd === 'tar') mode = mode || (t.match(/[cxt]/) || [null])[0]
       pending = takesValue(t) ? t : null
@@ -252,9 +288,16 @@ export function parseCommand(line) {
   return { ...segments[0], segments, connectors }
 }
 
+// the command that really does the work: for `sudo -u bob ls`, that is ls
+function workCommand(seg) {
+  if (seg.command !== 'sudo') return seg.command
+  const i = seg.roles.indexOf(null)
+  return i >= 0 ? seg.args[i] : 'sudo'
+}
+
 // the furthest a whole line reaches: the deepest any of its segments goes
 function lineReach(parts) {
-  return Math.max(...parts.segments.map((s) => reachFor(s.command, !!s.redirect || !!s.input || !!s.errRedirect)))
+  return Math.max(...parts.segments.map((s) => reachFor(workCommand(s), !!s.redirect || !!s.input || !!s.errRedirect)))
 }
 
 const joinSegments = (segments, connectors) =>
@@ -263,7 +306,9 @@ const joinSegments = (segments, connectors) =>
 // how far along terminal(0) > shell(1) > kernel(2) > filesystem(3) a command travels
 export function reachFor(cmd, redirect = false) {
   if (cmd === 'clear') return 0
-  if (cmd === 'sudo') return 1
+  if (cmd === 'sudo') return 2 // bare sudo: the kernel is asked to check the rules
+  if (['umask', 'exit'].includes(cmd)) return 1 // shell builtins: the shell changes its own state
+  if (cmd.includes('/')) return 3 // ./script.sh: the file is read from disk to run it
   if (['cd', 'pwd'].includes(cmd) && !redirect) return cmd === 'cd' ? 2 : 1
   if (redirect) return 3
   if (['uname', 'whoami', 'id', 'hostname'].includes(cmd)) return 2
@@ -293,6 +338,15 @@ export function argHint(cmd, arg, role = null, parts = null) {
     if (cmd === 'cut') return role === '-d' ? 'the delimiter between fields' : role === '-f' ? 'which fields to keep' : 'which characters to keep'
     if (cmd === 'awk' && role === '-F') return 'the field separator'
   }
+  if (cmd === 'sudo' && parts) return parts.roles[parts.args.indexOf(arg)] === '-u' ? 'who to run as' : parts.args[parts.roles.indexOf(null)] === arg ? 'the command to run as that user' : 'passed on to that command'
+  if (cmd === 'su') return arg === '-' ? 'full login: also go to that user\'s home' : 'the user to become'
+  if (cmd === 'chmod' && parts) return parts.args.indexOf(arg) === 0 ? 'the new permissions' : 'file to change'
+  if (cmd === 'chown' && parts) return parts.args.indexOf(arg) === 0 ? 'new owner and group (owner:group)' : 'file to change'
+  if (cmd === 'umask') return 'the mask: bits that new files will NOT get'
+  if (cmd === 'useradd') return 'the new user name'
+  if (cmd === 'passwd') return 'whose password to change'
+  if (cmd === 'id') return 'whose ids to show'
+  if (cmd.includes('/')) return 'the program is run directly, not found through PATH'
   if (cmd === 'find' && !role) return 'where to start searching'
   if (cmd === 'which' || cmd === 'whereis') return 'which command'
   if (cmd === 'locate') return 'text to search for in every path'
@@ -331,7 +385,11 @@ export function hopCaption(cmd, nodeId, parts = null) {
   const hasPipe = multi && parts.connectors.includes('|')
   const last = multi ? parts.segments[parts.segments.length - 1] : null
 
+  const viaSudo = !multi && parts?.command === 'sudo' && cmd !== 'sudo'
+
   if (nodeId === 'shell') {
+    if (viaSudo) return 'bash starts sudo, which checks the rules and then runs the real command as root'
+    if (cmd.includes('/')) return 'bash runs the file at that path directly. It only works if the file has the x (execute) permission'
     if (multi) return `bash runs each part in turn: ${joinSegments(parts.segments, parts.connectors)}`
     if (!CMD_HINT[cmd]) return `bash searches your PATH for "${cmd}" and finds nothing`
     return BUILTIN.has(cmd)
@@ -339,6 +397,8 @@ export function hopCaption(cmd, nodeId, parts = null) {
       : `bash finds the ${cmd} program and starts it`
   }
   if (nodeId === 'kernel') {
+    if (viaSudo) return `sudo checks that you are allowed, then runs ${cmd} with root's powers`
+    if (cmd.includes('/')) return 'the kernel checks the x permission before it will run the file'
     if (hasPipe) return 'the kernel copies bytes straight from one program into the next: no file is involved'
     if (multi) return KERNEL_TEXT[last.command] ?? 'each program asks the kernel for help in turn'
     return KERNEL_TEXT[cmd] ?? 'the program asks the kernel for help'
@@ -454,8 +514,11 @@ export function progressFrac(plan, idx) {
   return upto / total
 }
 
-const ERROR_LINE = /^(bash|ls|cat|tree|uname|cd|head|tail|wc|sort|cp|mv|rm|mkdir|rmdir|touch|ln|tar|gzip|gunzip|zip|unzip|stat|file|readlink|less|man|sudo|grep|find|locate|which|whereis): |: (No such file or directory|Permission denied|Is a directory|Not a directory|File exists|Directory not empty)$|^No manual entry|^\s*zip (error|warning)/
+const ERROR_LINE = /^(bash|ls|cat|tree|uname|cd|head|tail|wc|sort|cp|mv|rm|mkdir|rmdir|touch|ln|tar|gzip|gunzip|zip|unzip|stat|file|readlink|less|man|sudo|grep|find|locate|which|whereis|chmod|chown|umask|su|passwd|useradd|id): |: (No such file or directory|Permission denied|Operation not permitted|Is a directory|Not a directory|File exists|Directory not empty)$| is not in the sudoers file\.$|^No manual entry|^\s*zip (error|warning)/
 export const isErrorLine = (line) => typeof line === 'string' && ERROR_LINE.test(line)
+
+// su prints its Password: prompt first, so a failed su starts with a line that is not an error
+export const isErrorOutput = (out = []) => isErrorLine(out[0]) || (out[0] === 'Password: ' && isErrorLine(out[1]))
 
 const OP_CAPTION = {
   '|': "A pipe sends this command's output straight into the next command",
@@ -467,7 +530,7 @@ export function captionFor(view, isErr) {
   const k = view.phase.kind
   const si = view.phase.si ?? 0
   const seg = view.parts?.segments?.[si]
-  const cmd = seg?.command ?? view.parts?.command
+  const cmd = seg ? workCommand(seg) : view.parts?.command
   if (k === 'op') return OP_CAPTION[view.phase.op] ?? 'Connects this command to the next one'
   if (k === 'cmd') return si > 0 ? 'The next command in the line' : 'The command: which program to run'
   if (k === 'opt') return 'An option starts with a dash and switches a behaviour on'
@@ -485,7 +548,7 @@ export function captionFor(view, isErr) {
 }
 
 // "commands you saw in this lesson" for the Recap step
-export function recapChips(steps) {
+export function recapChips(steps, limit = 12) {
   const seen = new Set()
   const out = []
   steps.forEach((s) =>
@@ -498,5 +561,5 @@ export function recapChips(steps) {
       out.push({ text, hint: p.options.length ? optionHint(p.command, p.options[0]) : CMD_HINT[p.command] })
     })
   )
-  return out.slice(0, 12)
+  return out.slice(0, limit)
 }

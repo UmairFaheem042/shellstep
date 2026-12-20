@@ -1,7 +1,9 @@
 import {
   HOME, cmpName, createFs, getNode, linkAbs, newFile, normalize, realPath, resolve, splitPath, toDisplay,
 } from './fs'
-import { canWrite, clsOf, fmtDate, human, lineText, plural, seg, stamp } from './util'
+import { canExec, canRead, canWrite, clsOf, fmtDate, human, lineText, plural, seg, stamp } from './util'
+import { setIdentity } from './identity'
+import { createAccounts, findUser, identityOf, userCommands, userDocs } from './usersops'
 import { fileCommands, fileDocs } from './fileops'
 import { searchCommands, searchDocs } from './searchops'
 import { textCommands, textDocs } from './textops'
@@ -54,9 +56,7 @@ const docs = {
     desc: 'Print the STRINGs, separated by spaces.',
     options: [['-e', 'turn \\n and \\t into a new line and a tab']],
   },
-  whoami: { short: 'print the current user name', synopsis: 'whoami', desc: 'Print the name of the user you are logged in as.', options: [] },
   hostname: { short: 'show the machine name', synopsis: 'hostname', desc: 'Print the name of this machine.', options: [] },
-  id: { short: 'print user and group ids', synopsis: 'id', desc: 'Print your user id, group id and the groups you belong to.', options: [] },
   uname: {
     short: 'print system information',
     synopsis: 'uname [OPTION]...',
@@ -66,6 +66,7 @@ const docs = {
   clear: { short: 'clear the terminal screen', synopsis: 'clear', desc: 'Clear the screen. Ctrl+L does the same.', options: [] },
   man: { short: 'show the manual page for a command', synopsis: 'man COMMAND', desc: 'Show the full manual for COMMAND.', options: [] },
   ...fileDocs,
+  ...userDocs,
   ...searchDocs,
   ...textDocs,
 }
@@ -103,7 +104,7 @@ function tokenize(line, env) {
   const push = () => {
     if (!has) return
     let text = cur
-    if (!quoted && (text === '~' || text.startsWith('~/'))) text = HOME + text.slice(1)
+    if (!quoted && (text === '~' || text.startsWith('~/'))) text = env.HOME + text.slice(1)
     tokens.push({ text, quoted })
     cur = ''
     has = false
@@ -332,7 +333,7 @@ function totalLine(entries, flags) {
 }
 
 function listDir(sh, out, label, abs, node, flags, header) {
-  if (node.deny) {
+  if (!canRead(node)) {
     out.push(`ls: cannot open directory '${label}': Permission denied`)
     return
   }
@@ -382,7 +383,7 @@ const commands = {
 
   cd: (sh, a) => {
     if (a.length > 1) return { out: ['bash: cd: too many arguments'] }
-    let target = a[0] ?? '~'
+    let target = a[0] ?? sh.home
     let print = false
     if (target === '-') {
       target = sh.prev
@@ -392,7 +393,7 @@ const commands = {
     const node = getNode(sh.fs, abs)
     if (!node) return { out: [`bash: cd: ${a[0]}: No such file or directory`] }
     if (node.type !== 'dir') return { out: [`bash: cd: ${a[0]}: Not a directory`] }
-    if (node.deny) return { out: [`bash: cd: ${a[0]}: Permission denied`] }
+    if (!canExec(node)) return { out: [`bash: cd: ${a[0]}: Permission denied`] }
     sh.prev = sh.cwd
     sh.cwd = abs
     return { out: print ? [abs] : [] }
@@ -443,7 +444,7 @@ const commands = {
     const node = getNode(sh.fs, abs)
     const out = [[seg(path, 'dir')]]
     const counts = { dirs: 0, files: 0 }
-    if (!node || node.type !== 'dir' || node.deny) {
+    if (!node || node.type !== 'dir' || !canRead(node)) {
       out[0] = [seg(`${path} [error opening dir]`)]
     } else {
       walk(sh, node, abs, '', 1, depth, all, out, counts)
@@ -464,9 +465,7 @@ const commands = {
     return { out: text.split('\n') }
   },
 
-  whoami: () => ({ out: ['dev'] }),
   hostname: () => ({ out: ['linux'] }),
-  id: () => ({ out: ['uid=1000(dev) gid=1000(dev) groups=1000(dev),27(sudo)'] }),
 
   uname: (sh, args) => {
     const set = new Set()
@@ -493,6 +492,7 @@ const commands = {
   },
 
   ...fileCommands,
+  ...userCommands,
   ...searchCommands,
   ...textCommands,
 
@@ -504,7 +504,8 @@ const commands = {
       '  tar gzip gunzip zip unzip',
       '  grep find locate which whereis',
       '  nano vim uniq cut tr sed awk diff',
-      '  whoami hostname id uname clear man help',
+      '  whoami id hostname uname clear man help',
+      '  chmod chown umask sudo su exit passwd useradd',
       '',
       'Redirect output into a file with > (replace) or >> (append).',
       'Redirect a file in as input with <, and errors out with 2> or 2>>.',
@@ -516,7 +517,7 @@ const commands = {
 
 /* ---------- output redirection ---------- */
 
-const ERROR_RE = /^(bash|ls|cat|tree|uname|cd|head|tail|wc|sort|cp|mv|rm|mkdir|rmdir|touch|ln|tar|gzip|gunzip|zip|unzip|stat|file|readlink|less|man|sudo|grep|find|locate|which|whereis|nano|vim|uniq|cut|tr|sed|awk|diff): |: (No such file or directory|Permission denied|Is a directory|Not a directory|File exists|Directory not empty)$|^Try '/
+const ERROR_RE = /^(bash|ls|cat|tree|uname|cd|head|tail|wc|sort|cp|mv|rm|mkdir|rmdir|touch|ln|tar|gzip|gunzip|zip|unzip|stat|file|readlink|less|man|sudo|grep|find|locate|which|whereis|nano|vim|uniq|cut|tr|sed|awk|diff|chmod|chown|umask|su|passwd|useradd|id): |: (No such file or directory|Permission denied|Operation not permitted|Is a directory|Not a directory|File exists|Directory not empty)$| is not in the sudoers file\.$|^Try '/
 
 function resolveWriteTarget(sh, path) {
   const abs = resolve(sh.cwd, path)
@@ -592,6 +593,24 @@ function parseStage(toks) {
   return { words, inPath, outRedir, errRedir }
 }
 
+// `./script.sh` or `/usr/bin/whoami`: a command given as a path runs only if the x bit allows it
+function runPath(sh, path, args, stdin) {
+  const fail = (text) => ({ out: [`bash: ${path}: ${text}`], fail: true })
+  const abs = resolve(sh.cwd, path)
+  const node = getNode(sh.fs, abs)
+  if (!node) return fail('No such file or directory')
+  if (node.type === 'dir') return fail('Is a directory')
+  if (!canExec(node) || (!node.binary && !canRead(node))) return fail('Permission denied')
+  if (node.binary) return sh.dispatch(splitPath(abs).name, args, stdin) ?? fail('cannot execute binary file')
+  // a script: each line runs in turn, as the user who started it
+  const out = []
+  for (const line of node.content.split('\n')) {
+    if (!line.trim() || line.startsWith('#')) continue
+    out.push(...sh.exec(line).out)
+  }
+  return { out }
+}
+
 // a `;`/`&&`-separated statement, itself one or more `|`-separated stages
 function runPipeline(sh, tokens) {
   const stages = []
@@ -617,6 +636,7 @@ function runPipeline(sh, tokens) {
       if (!node) return { out: [`bash: ${inPath}: No such file or directory`], fail: true }
       if (node.type === 'dir') return { out: [`bash: ${inPath}: Is a directory`], fail: true }
       if (node.binary) return { out: [`bash: ${inPath}: binary file (contents not shown here)`], fail: true }
+      if (!canRead(node)) return { out: [`bash: ${inPath}: Permission denied`], fail: true }
       effectiveStdin = linesOfContent(node.content)
     }
 
@@ -625,10 +645,10 @@ function runPipeline(sh, tokens) {
       res = { out: [] }
     } else {
       const [cmd, ...rest] = args
-      const fn = commands[cmd]
-      if (!fn) res = { out: [`bash: ${cmd}: command not found`], fail: true }
-      else if (rest.includes('--help') && docs[cmd] && cmd !== 'echo') res = { out: helpText(cmd) }
-      else res = fn(sh, rest, effectiveStdin)
+      res = sh.dispatch(cmd, rest, effectiveStdin) ?? {
+        out: [`bash: ${cmd}: command not found`],
+        fail: true,
+      }
     }
 
     if (errRedir) {
@@ -652,11 +672,38 @@ function runPipeline(sh, tokens) {
 /* ---------- the shell ---------- */
 
 export function createShell(fs = createFs()) {
-  const sh = { fs, cwd: HOME, prev: HOME, count: 0, tick: 0 }
+  const sh = {
+    fs,
+    cwd: HOME,
+    prev: HOME,
+    count: 0,
+    tick: 0,
+    accounts: createAccounts(), // users and groups; useradd adds to them
+    user: 'dev', // who the prompt says you are (changed by su and exit)
+    umask: 0o022,
+    sessions: [], // earlier users, so exit can go back after su
+    depth: 0, // nesting of sh.exec (a script runs its lines through it)
+    get home() {
+      return findUser(sh, sh.user).home
+    },
+  }
+
+  // make permission checks and new-file ownership use the user the shell is running as
+  sh.applyIdentity = () => setIdentity(identityOf(sh, sh.user))
+
+  // run one command by name or path; null when there is no such command (also used by sudo)
+  sh.dispatch = (cmd, args, stdin) => {
+    if (cmd.includes('/')) return runPath(sh, cmd, args, stdin)
+    const fn = commands[cmd]
+    if (!fn) return null
+    const asksHelp = cmd === 'sudo' ? args[0] === '--help' : args.includes('--help') && cmd !== 'echo'
+    if (asksHelp && docs[cmd]) return { out: helpText(cmd) }
+    return fn(sh, args, stdin)
+  }
 
   sh.env = () => ({
-    HOME,
-    USER: 'dev',
+    HOME: sh.home,
+    USER: sh.user,
     PWD: sh.cwd,
     SHELL: '/bin/bash',
     HOSTNAME: 'linux',
@@ -668,7 +715,20 @@ export function createShell(fs = createFs()) {
   sh.exec = (line) => {
     const trimmed = line.trim()
     if (!trimmed) return { out: [] }
-    sh.count++
+    if (sh.depth >= 6) return { out: ['bash: scripts are nested too deeply'] }
+    if (sh.depth === 0) {
+      sh.count++
+      sh.applyIdentity()
+    }
+    sh.depth++
+    try {
+      return runLine(trimmed)
+    } finally {
+      sh.depth--
+    }
+  }
+
+  const runLine = (trimmed) => {
     const tk = tokenize(trimmed, sh.env())
     if (tk.error) return { out: [`bash: ${tk.error}`] }
     if (tk.tokens.some((t) => t.op && !ALLOWED_OPS.has(t.text))) return { out: [OPERATOR_TEXT] }
@@ -747,11 +807,12 @@ export function simulate(steps, upto, partial = null) {
     if (i === upto) startCwd = sh.cwd
     ;(s.terminal || []).forEach((t, j) => {
       if (i === upto && partial !== null && j >= partial) return
-      const cwd = toDisplay(sh.cwd)
+      const cwd = toDisplay(sh.cwd, sh.home)
+      const user = sh.user
       const res = sh.exec(t.cmd)
       if (res.clear) lines.length = 0
-      else lines.push({ cwd, cmd: t.cmd, out: res.out, stepIndex: i, j, cwdAfter: sh.cwd })
+      else lines.push({ cwd, user, cmd: t.cmd, out: res.out, stepIndex: i, j, cwdAfter: sh.cwd })
     })
   })
-  return { lines, cwd: sh.cwd, fs: sh.fs, startCwd }
+  return { lines, cwd: sh.cwd, fs: sh.fs, startCwd, user: sh.user, home: sh.home }
 }

@@ -12,6 +12,7 @@ const SCENES = {
   'searching-text': 'haystack',
   'editing-files': 'editor',
   'text-processing': 'pipeline',
+  'users-and-permissions': 'locks',
 }
 
 const CAPTIONS = {
@@ -25,6 +26,7 @@ const CAPTIONS = {
   haystack: 'Somewhere in these files is the one line you need. Which file is it in?',
   editor: 'You want to change one line inside a file you already have open.',
   pipeline: 'The answer is buried in raw data. Can a chain of small tools dig it out?',
+  locks: 'Three people, three files. Who may read, change or run what?',
   question: 'There is a problem to solve. Step through the lesson to solve it.',
 }
 
@@ -269,6 +271,31 @@ function PipelineScene() {
   )
 }
 
+function LocksScene() {
+  const users = ['dev', 'alice', 'root']
+  const files = ['notes.txt', 'deploy.sh', '/etc/passwd']
+  return (
+    <>
+      <div className="lock-col">
+        {users.map((u, i) => (
+          <div className="lock-user" key={u} style={{ animationDelay: `${i * 0.3}s` }}>
+            {u}
+          </div>
+        ))}
+      </div>
+      <span className="pipe-arrow">→</span>
+      <div className="lock-col">
+        {files.map((f, i) => (
+          <div className="lock-file" key={f} style={{ animationDelay: `${i * 0.3}s` }}>
+            {f}
+            <span className="lock-q blink">r w x ?</span>
+          </div>
+        ))}
+      </div>
+    </>
+  )
+}
+
 export default function ProblemScene({ lessonId, speed, paused }) {
   const scene = SCENES[lessonId] ?? 'question'
   return (
@@ -283,6 +310,7 @@ export default function ProblemScene({ lessonId, speed, paused }) {
       {scene === 'haystack' && <HaystackScene />}
       {scene === 'editor' && <EditorScene />}
       {scene === 'pipeline' && <PipelineScene />}
+      {scene === 'locks' && <LocksScene />}
       {scene === 'question' && <div className="q-big">?</div>}
       <div className="scene-cap">{CAPTIONS[scene]}</div>
     </div>

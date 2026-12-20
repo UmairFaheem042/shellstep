@@ -5,6 +5,7 @@ import archives from './archives-and-compression'
 import searchingText from './searching-text'
 import editingFiles from './editing-files'
 import textProcessing from './text-processing'
+import usersAndPermissions from './users-and-permissions'
 
 // extra lesson data, merged into the course by course.js
 export default {
@@ -15,4 +16,5 @@ export default {
   'searching-text': searchingText,
   'editing-files': editingFiles,
   'text-processing': textProcessing,
+  'users-and-permissions': usersAndPermissions,
 }

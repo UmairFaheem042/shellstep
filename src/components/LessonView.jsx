@@ -7,7 +7,7 @@ import {
 import { getModuleOf, nextLesson } from '../data/course'
 import { createShell, simulate } from '../engine/shell'
 import { toDisplay } from '../engine/fs'
-import { buildPlan, captionFor, deriveView, isErrorLine, progressFrac, recapChips } from '../engine/explain'
+import { buildPlan, captionFor, deriveView, isErrorOutput, progressFrac, recapChips } from '../engine/explain'
 import useLocalStorage from '../hooks/useLocalStorage'
 import Terminal from './Terminal'
 import TryTerminal from './TryTerminal'
@@ -162,7 +162,7 @@ export default function LessonView({ lesson, progress, setProgress }) {
   /* ---------- what is on screen right now ---------- */
   const sim = useMemo(() => simulate(lesson.steps, step), [lesson.steps, step])
   const view = useMemo(() => deriveView(plan, idx, stepCmds, speed), [plan, idx, stepCmds, speed])
-  const recap = useMemo(() => recapChips(lesson.steps), [lesson.steps])
+  const recap = useMemo(() => recapChips(lesson.steps, lesson.recapLimit), [lesson.steps, lesson.recapLimit])
   // the file tree shows the filesystem after the commands that have already finished
   const treeSim = useMemo(() => simulate(lesson.steps, step, view.outputs), [lesson.steps, step, view.outputs])
 
@@ -172,11 +172,11 @@ export default function LessonView({ lesson, progress, setProgress }) {
     .map((l) => (l.stepIndex === step && l.j >= view.outputs ? { ...l, out: [] } : l))
   const busy = view.entered > view.outputs
   const pending = stepLines[view.outputs]
-  const promptCwd = pending ? pending.cwd : toDisplay(sim.cwd)
+  const promptCwd = pending ? pending.cwd : toDisplay(sim.cwd, sim.home)
+  const promptUser = pending ? pending.user : sim.user
   const treeCwd = view.outputs === 0 ? sim.startCwd : stepLines[view.outputs - 1].cwdAfter
 
-  const firstOut = stepLines[view.j]?.out?.[0]
-  const isErr = isErrorLine(firstOut)
+  const isErr = isErrorOutput(stepLines[view.j]?.out)
   const caption =
     kind === 'idle'
       ? 'This step is a concept: read the explanation on the right'
@@ -308,7 +308,7 @@ export default function LessonView({ lesson, progress, setProgress }) {
                   cwd={mode === 'watch' ? treeCwd : shell.cwd}
                 />
                 {mode === 'watch' ? (
-                  <Terminal lines={visibleLines} cwd={promptCwd} activeStep={step} busy={busy} />
+                  <Terminal lines={visibleLines} cwd={promptCwd} user={promptUser} activeStep={step} busy={busy} />
                 ) : (
                   <TryTerminal key={sandboxKey} shell={shell} suggestions={suggestions} onRun={force} />
                 )}

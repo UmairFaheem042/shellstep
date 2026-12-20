@@ -3,6 +3,7 @@
 
 import { getNode, resolve } from './fs'
 import { parseFlags } from './fileops'
+import { canRead } from './util'
 
 const err = (...lines) => ({ out: lines, fail: true })
 const absOf = (sh, p) => resolve(sh.cwd, p)
@@ -110,6 +111,7 @@ export const uniq = (sh, args, stdin) => {
     const node = getNode(sh.fs, absOf(sh, p.rest[0]))
     if (!node) return err(`uniq: cannot open '${p.rest[0]}' for reading: No such file or directory`)
     if (node.type === 'dir') return err(`uniq: error reading '${p.rest[0]}': Is a directory`)
+    if (!canRead(node)) return err(`uniq: ${p.rest[0]}: Permission denied`)
     lines = linesOf(node)
   } else if (stdin !== null) {
     lines = stdin
@@ -176,6 +178,7 @@ export const cut = (sh, args, stdin) => {
       const node = getNode(sh.fs, absOf(sh, a))
       if (!node) return err(`cut: ${a}: No such file or directory`)
       if (node.type === 'dir') return err(`cut: ${a}: Is a directory`)
+      if (!canRead(node)) return err(`cut: ${a}: Permission denied`)
       lines.push(...linesOf(node))
     }
   } else if (stdin !== null) {
@@ -309,6 +312,7 @@ export const sed = (sh, args, stdin) => {
     const node = getNode(sh.fs, absOf(sh, files[0]))
     if (!node) return err(`sed: can't read ${files[0]}: No such file or directory`)
     if (node.type === 'dir') return err(`sed: read error on ${files[0]}: Is a directory`)
+    if (!canRead(node)) return err(`sed: couldn't open file ${files[0]}: Permission denied`)
     lines = linesOf(node)
   } else if (stdin !== null) {
     lines = stdin
@@ -405,6 +409,7 @@ export const awk = (sh, args, stdin) => {
     const node = getNode(sh.fs, absOf(sh, files[0]))
     if (!node) return err(`awk: can't open file ${files[0]}`)
     if (node.type === 'dir') return err(`awk: ${files[0]}: Is a directory`)
+    if (!canRead(node)) return err(`awk: fatal: cannot open file '${files[0]}' for reading: Permission denied`)
     lines = linesOf(node)
   } else if (stdin !== null) {
     lines = stdin
@@ -515,6 +520,8 @@ export const diff = (sh, args) => {
   if (!n1) return err(`diff: ${f1}: No such file or directory`)
   if (!n2) return err(`diff: ${f2}: No such file or directory`)
   if (n1.type === 'dir' || n2.type === 'dir') return err('diff: this practice shell only compares two files, not directories')
+  if (!canRead(n1)) return err(`diff: ${f1}: Permission denied`)
+  if (!canRead(n2)) return err(`diff: ${f2}: Permission denied`)
   if (n1 === n2) return { out: [] }
   const a = linesOf(n1)
   const b = linesOf(n2)
