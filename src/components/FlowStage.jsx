@@ -87,6 +87,9 @@ export default function FlowStage({ kind, view, isErr, caption, recap, speed, pa
                       hint="send error messages into this file instead of the screen"
                     />
                   )}
+                  {sv.bgShown && seg.background && (
+                    <Chip key={`${view.j}-${si}-bg`} kind="redir" label="background" text="&" hint="run it in the background, prompt comes back" />
+                  )}
                 </Fragment>
               )
             })}

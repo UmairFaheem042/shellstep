@@ -6,6 +6,8 @@ import searchingText from './searching-text'
 import editingFiles from './editing-files'
 import textProcessing from './text-processing'
 import usersAndPermissions from './users-and-permissions'
+import processes from './processes'
+import systemdServices from './systemd-services'
 
 // extra lesson data, merged into the course by course.js
 export default {
@@ -17,4 +19,6 @@ export default {
   'editing-files': editingFiles,
   'text-processing': textProcessing,
   'users-and-permissions': usersAndPermissions,
+  processes,
+  'systemd-services': systemdServices,
 }

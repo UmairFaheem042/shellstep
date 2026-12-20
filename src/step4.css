@@ -75,3 +75,12 @@
 .lock-user, .lock-file { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 6px 12px; border: 1.5px solid var(--ink); border-radius: 8px; background: var(--paper); font-size: 11px; animation: jiggle calc(1.6s / var(--speed)) ease-in-out infinite; }
 .lock-user { background: var(--blue); font-weight: 700; }
 .lock-q { font-weight: 700; color: var(--red-ink); letter-spacing: 0.08em; }
+
+/* processes scene: a list of running programs, one of them eating the CPU */
+.proc-list { display: flex; flex-direction: column; gap: 6px; padding: 8px 12px 10px; font-size: 11px; }
+.proc-row { display: grid; grid-template-columns: 34px 46px 1fr; align-items: center; gap: 8px; }
+.proc-row span { color: var(--muted); }
+.proc-bar { height: 7px; border-radius: 4px; background: var(--line); overflow: hidden; }
+.proc-bar i { display: block; height: 100%; background: var(--ink); opacity: 0.45; }
+.proc-row.hit b { color: var(--red-ink); }
+.proc-row.hit .proc-bar i { background: var(--red-ink); opacity: 1; animation: pulse-op calc(1.1s / var(--speed)) ease-in-out infinite; }

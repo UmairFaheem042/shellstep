@@ -32,6 +32,7 @@ const f = (content = '', o = {}) => ({
 })
 
 const R = { owner: 'root', group: 'root' }
+const lnk = (target, o = {}) => ({ type: 'link', target, size: target.length, mode: 'rwxrwxrwx', owner: 'root', group: 'root', mtime: '2026-12-02 09:00', ...o })
 const bin = (size) => f('', { ...R, mode: 'rwxr-xr-x', size, binary: true })
 const man = () => f('', { ...R, size: 2200, binary: true })
 
@@ -48,8 +49,10 @@ const USR_BIN_NAMES = [
   'chmod', 'chown', 'sudo', 'su', 'passwd',
 ]
 const MAN_PAGE_NAMES = ['bash', 'cat', 'ls', 'pwd', ...USR_BIN_NAMES]
+// added with the processes and services lessons; they get fixed inode numbers (see createFs)
+const SVC_BIN_NAMES = ['ps', 'top', 'kill', 'sleep', 'systemctl', 'journalctl']
 
-const APP_LOG = [
+export const APP_LOG = [
   '2026-12-14 08:00:01 INFO  server started on port 8080',
   '2026-12-14 08:00:02 INFO  connected to database',
   '2026-12-14 08:05:13 INFO  GET /api/users 200 12ms',
@@ -90,7 +93,84 @@ function assignInos(root) {
   root.nextIno = n
 }
 
+// systemd unit files used by the services lesson
+const UNIT_NGINX = [
+  '[Unit]',
+  'Description=A high performance web server and a reverse proxy server',
+  'Documentation=man:nginx(8)',
+  'After=network.target',
+  '',
+  '[Service]',
+  'Type=forking',
+  'ExecStartPre=/usr/sbin/nginx -t -q -g "daemon on; master_process on;"',
+  'ExecStart=/usr/sbin/nginx -g "daemon on; master_process on;"',
+  'ExecReload=/usr/sbin/nginx -g "daemon on; master_process on;" -s reload',
+  '',
+  '[Install]',
+  'WantedBy=multi-user.target',
+  '',
+].join('\n')
+const UNIT_SSH = [
+  '[Unit]',
+  'Description=OpenBSD Secure Shell server',
+  'After=network.target',
+  '',
+  '[Service]',
+  'ExecStart=/usr/sbin/sshd -D',
+  'ExecReload=/bin/kill -HUP $MAINPID',
+  '',
+  '[Install]',
+  'WantedBy=multi-user.target',
+  '',
+].join('\n')
+const UNIT_CRON = [
+  '[Unit]',
+  'Description=Regular background program processing daemon',
+  '',
+  '[Service]',
+  'ExecStart=/usr/sbin/cron -f -P',
+  'Restart=on-failure',
+  '',
+  '[Install]',
+  'WantedBy=multi-user.target',
+  '',
+].join('\n')
+const UNIT_WEBAPP = [
+  '[Unit]',
+  'Description=Shellstep demo web app',
+  'After=network.target',
+  '',
+  '[Service]',
+  'User=dev',
+  'WorkingDirectory=/home/dev/projects/webapp',
+  'ExecStart=/usr/bin/node /home/dev/projects/webapp/src/app.js',
+  '',
+  '[Install]',
+  'WantedBy=multi-user.target',
+  '',
+].join('\n')
+const UNIT_REPORT = [
+  '[Unit]',
+  'Description=Nightly report generator',
+  '',
+  '[Service]',
+  'Type=oneshot',
+  'User=dev',
+  'ExecStart=/home/dev/projects/scripts/report.sh',
+  '',
+  '[Install]',
+  'WantedBy=multi-user.target',
+  '',
+].join('\n')
+
 export function createFs() {
+  // nodes added by the processes and services lessons get fixed inode numbers, so adding
+  // them does not renumber anything that already existed
+  let fixedIno = 131500
+  const fx = (node) => ({ ...node, ino: fixedIno++ })
+  const unit = (text) => fx(f(text, { ...R, mtime: '2026-12-02 09:00' }))
+  const wants = (name) => fx(lnk('/usr/lib/systemd/system/' + name + '.service'))
+
   const root = d(
     {
       bin: d({ bash: bin(1446024), cat: bin(35000), ls: bin(138208), pwd: bin(35000) }, R),
@@ -109,6 +189,25 @@ export function createFs() {
           ),
           'os-release': f('PRETTY_NAME="Ubuntu 24.04 LTS"\nNAME="Ubuntu"\nVERSION_ID="24.04"\nID=ubuntu\n', R),
           passwd: f('root:x:0:0:root:/root:/bin/bash\ndev:x:1000:1000:dev:/home/dev:/bin/bash\n', R),
+          systemd: fx(
+            d(
+              {
+                system: fx(
+                  d(
+                    {
+                      'multi-user.target.wants': fx(
+                        d({ 'cron.service': wants('cron'), 'nginx.service': wants('nginx'), 'ssh.service': wants('ssh') }, { ...R, mtime: '2026-12-02 09:00' })
+                      ),
+                      'report.service': unit(UNIT_REPORT),
+                      'webapp.service': unit(UNIT_WEBAPP),
+                    },
+                    { ...R, mtime: '2026-12-09 17:00' }
+                  )
+                ),
+              },
+              { ...R, mtime: '2026-12-02 09:00' }
+            )
+          ),
         },
         R
       ),
@@ -223,9 +322,31 @@ export function createFs() {
       tmp: d({}, { ...R, mode: 'rwxrwxrwt' }),
       usr: d(
         {
-          bin: d(Object.fromEntries(USR_BIN_NAMES.map((name) => [name, bin(40000)])), R),
-          lib: d({}, R),
-          share: d({ man: d({ man1: d(Object.fromEntries(MAN_PAGE_NAMES.map((name) => [name + '.1.gz', man()])), R) }, R) }, R),
+          bin: d({ ...Object.fromEntries(USR_BIN_NAMES.map((name) => [name, bin(40000)])), ...Object.fromEntries(SVC_BIN_NAMES.map((name) => [name, fx(bin(40000))])) }, R),
+          lib: d(
+            {
+              systemd: fx(
+                d(
+                  {
+                    system: fx(
+                      d({ 'cron.service': unit(UNIT_CRON), 'nginx.service': unit(UNIT_NGINX), 'ssh.service': unit(UNIT_SSH) }, { ...R, mtime: '2026-12-02 09:00' })
+                    ),
+                  },
+                  { ...R, mtime: '2026-12-02 09:00' }
+                )
+              ),
+            },
+            R
+          ),
+          share: d(
+            {
+              man: d(
+                { man1: d({ ...Object.fromEntries(MAN_PAGE_NAMES.map((name) => [name + '.1.gz', man()])), ...Object.fromEntries(SVC_BIN_NAMES.map((name) => [name + '.1.gz', fx(man())])) }, R) },
+                R
+              ),
+            },
+            R
+          ),
         },
         R
       ),

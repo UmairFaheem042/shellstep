@@ -7,6 +7,11 @@ import { createAccounts, findUser, identityOf, userCommands, userDocs } from './
 import { fileCommands, fileDocs } from './fileops'
 import { searchCommands, searchDocs } from './searchops'
 import { textCommands, textDocs } from './textops'
+import { createProcState, freeJobId, parseSleep, procCommands, procDocs, startJob } from './procops'
+import { createServiceState, serviceProcessExited, svcCommands, svcDocs } from './svcops'
+
+// built into bash itself, so running one on its own starts no new process
+const BUILTIN_NAMES = new Set(['cd', 'pwd', 'echo', 'umask', 'exit', 'help', 'kill', 'jobs', 'bg', 'fg'])
 
 const OPERATOR_TEXT = 'This practice shell does not support that operator yet.'
 
@@ -69,6 +74,8 @@ const docs = {
   ...userDocs,
   ...searchDocs,
   ...textDocs,
+  ...procDocs,
+  ...svcDocs,
 }
 
 function helpText(name) {
@@ -495,6 +502,8 @@ const commands = {
   ...userCommands,
   ...searchCommands,
   ...textCommands,
+  ...procCommands,
+  ...svcCommands,
 
   help: () => ({
     out: [
@@ -506,6 +515,8 @@ const commands = {
       '  nano vim uniq cut tr sed awk diff',
       '  whoami id hostname uname clear man help',
       '  chmod chown umask sudo su exit passwd useradd',
+      '  ps top kill sleep jobs bg fg',
+      '  systemctl journalctl',
       '',
       'Redirect output into a file with > (replace) or >> (append).',
       'Redirect a file in as input with <, and errors out with 2> or 2>>.',
@@ -517,7 +528,7 @@ const commands = {
 
 /* ---------- output redirection ---------- */
 
-const ERROR_RE = /^(bash|ls|cat|tree|uname|cd|head|tail|wc|sort|cp|mv|rm|mkdir|rmdir|touch|ln|tar|gzip|gunzip|zip|unzip|stat|file|readlink|less|man|sudo|grep|find|locate|which|whereis|nano|vim|uniq|cut|tr|sed|awk|diff|chmod|chown|umask|su|passwd|useradd|id): |: (No such file or directory|Permission denied|Operation not permitted|Is a directory|Not a directory|File exists|Directory not empty)$| is not in the sudoers file\.$|^Try '/
+const ERROR_RE = /^(bash|ls|cat|tree|uname|cd|head|tail|wc|sort|cp|mv|rm|mkdir|rmdir|touch|ln|tar|gzip|gunzip|zip|unzip|stat|file|readlink|less|man|sudo|grep|find|locate|which|whereis|nano|vim|uniq|cut|tr|sed|awk|diff|chmod|chown|umask|su|passwd|useradd|id|top|sleep|systemctl|journalctl): |: (No such file or directory|Permission denied|Operation not permitted|Is a directory|Not a directory|File exists|Directory not empty|Interactive authentication required\.)$| is not in the sudoers file\.$|^Try '|^(Failed to |Job for |Unit \S+ could not be found|Unknown command verb|Too few arguments|error: (unsupported|process ID|user name))/
 
 function resolveWriteTarget(sh, path) {
   const abs = resolve(sh.cwd, path)
@@ -623,9 +634,29 @@ function runPipeline(sh, tokens) {
   }
   stages.push(cur)
 
+  // every command on the line is a process while it runs, so ps can see it
+  // (that is why `ps aux | grep node` also lists the grep itself)
+  const procsOf = stages.map((toks) => {
+    const p = parseStage(toks)
+    const name = p.error ? null : p.words[0]?.text
+    if (!name || (stages.length === 1 && BUILTIN_NAMES.has(name))) return null
+    return { pid: sh.nextPid++, name, text: p.words.map((w) => w.text).join(' ') }
+  })
+  const saved = { siblings: sh.siblings, stage: sh.stage }
+  sh.siblings = procsOf.filter(Boolean)
+  try {
+    return runStages(sh, stages, procsOf)
+  } finally {
+    sh.siblings = saved.siblings
+    sh.stage = saved.stage
+  }
+}
+
+function runStages(sh, stages, procsOf) {
   let stdin = null
   let res = { out: [] }
-  for (const stageToks of stages) {
+  for (const [si, stageToks] of stages.entries()) {
+    sh.stage = procsOf[si]
     const parsed = parseStage(stageToks)
     if (parsed.error) return { out: parsed.error, fail: true }
     const { words, inPath, outRedir, errRedir } = parsed
@@ -669,6 +700,22 @@ function runPipeline(sh, tokens) {
   return res
 }
 
+// `cmd &`: sleep becomes a real job; anything else just runs to the end right away and reports Done
+function runBackground(sh, toks) {
+  const text = toks.map((t) => t.text).join(' ')
+  const piped = toks.some((t) => t.op && t.text === '|')
+  const stage = piped ? null : parseStage(toks)
+  if (stage && !stage.error && stage.words[0]?.text === 'sleep' && !stage.inPath && !stage.outRedir && !stage.errRedir) {
+    const args = stage.words.slice(1).map((w) => w.text)
+    if (!parseSleep(args).error) return { out: startJob(sh, sh.nextPid++, ['sleep', ...args].join(' ')) }
+  }
+  const id = freeJobId(sh)
+  const pid = sh.nextPid
+  const res = runPipeline(sh, toks)
+  const word = res.fail ? 'Exit 1' : 'Done'
+  return { out: [`[${id}] ${pid}`, ...res.out, `[${id}]+  ${word.padEnd(24)}${text}`], fail: false }
+}
+
 /* ---------- the shell ---------- */
 
 export function createShell(fs = createFs()) {
@@ -683,10 +730,14 @@ export function createShell(fs = createFs()) {
     umask: 0o022,
     sessions: [], // earlier users, so exit can go back after su
     depth: 0, // nesting of sh.exec (a script runs its lines through it)
+    ...createProcState(), // procs, pids, jobs: see procops.js
+    ...createServiceState(), // services, journal: see svcops.js
     get home() {
       return findUser(sh, sh.user).home
     },
   }
+
+  sh.onProcExit = (p, sig) => serviceProcessExited(sh, p, sig) // kill ended a process: tell systemd
 
   // make permission checks and new-file ownership use the user the shell is running as
   sh.applyIdentity = () => setIdentity(identityOf(sh, sh.user))
@@ -710,7 +761,7 @@ export function createShell(fs = createFs()) {
     PATH: '/usr/local/bin:/usr/bin:/bin',
   })
 
-  const ALLOWED_OPS = new Set(['>', '>>', '<', '|', '&&', ';', '2>', '2>>'])
+  const ALLOWED_OPS = new Set(['>', '>>', '<', '|', '&&', ';', '&', '2>', '2>>'])
 
   sh.exec = (line) => {
     const trimmed = line.trim()
@@ -738,7 +789,7 @@ export function createShell(fs = createFs()) {
     const connectors = []
     let cur = []
     for (const t of tk.tokens) {
-      if (t.op && (t.text === ';' || t.text === '&&')) {
+      if (t.op && (t.text === ';' || t.text === '&&' || t.text === '&')) {
         stmts.push(cur)
         connectors.push(t.text)
         cur = []
@@ -751,7 +802,8 @@ export function createShell(fs = createFs()) {
     let prevFailed = false
     for (let s = 0; s < stmts.length; s++) {
       if (s > 0 && connectors[s - 1] === '&&' && prevFailed) continue
-      const res = runPipeline(sh, stmts[s])
+      if (!stmts[s].length && s > 0 && connectors[s - 1] === '&') continue // a trailing & leaves nothing after it
+      const res = connectors[s] === '&' ? runBackground(sh, stmts[s]) : runPipeline(sh, stmts[s])
       if (res.clear) {
         out = []
         clear = true

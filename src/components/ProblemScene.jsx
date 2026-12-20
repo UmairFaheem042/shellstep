@@ -13,6 +13,8 @@ const SCENES = {
   'editing-files': 'editor',
   'text-processing': 'pipeline',
   'users-and-permissions': 'locks',
+  processes: 'tasks',
+  'systemd-services': 'services',
 }
 
 const CAPTIONS = {
@@ -27,6 +29,8 @@ const CAPTIONS = {
   editor: 'You want to change one line inside a file you already have open.',
   pipeline: 'The answer is buried in raw data. Can a chain of small tools dig it out?',
   locks: 'Three people, three files. Who may read, change or run what?',
+  tasks: 'The server feels slow. Something is eating the CPU: which program is it?',
+  services: 'After a reboot, who starts these programs, and who notices when one dies?',
   question: 'There is a problem to solve. Step through the lesson to solve it.',
 }
 
@@ -296,6 +300,58 @@ function LocksScene() {
   )
 }
 
+function TasksScene() {
+  const rows = [
+    ['1204', 'node', 2],
+    ['412', 'nginx', 1],
+    ['1530', 'node', 88],
+    ['640', 'cron', 1],
+    ['812', 'sshd', 1],
+  ]
+  return (
+    <>
+      <div className="doc-win">
+        <div className="doc-title">what is running?</div>
+        <div className="proc-list">
+          {rows.map(([pid, name, cpu]) => (
+            <div className={'proc-row' + (cpu > 50 ? ' hit' : '')} key={pid}>
+              <span>{pid}</span>
+              <b>{name}</b>
+              <div className="proc-bar">
+                <i style={{ width: `${cpu}%` }} />
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+      <div className="scene-badge">
+        <span>CPU HOG</span>
+        <b className="blink">?</b>
+      </div>
+    </>
+  )
+}
+
+function ServicesScene() {
+  const units = ['nginx', 'webapp', 'report']
+  return (
+    <>
+      <div className="lock-col">
+        <div className="lock-user">power on</div>
+      </div>
+      <span className="pipe-arrow">→</span>
+      <div className="lock-col">
+        {units.map((u, i) => (
+          <div className="lock-file" key={u} style={{ animationDelay: `${i * 0.3}s` }}>
+            {u}
+            <span className="lock-q blink">running?</span>
+          </div>
+        ))}
+      </div>
+    </>
+  )
+}
+
 export default function ProblemScene({ lessonId, speed, paused }) {
   const scene = SCENES[lessonId] ?? 'question'
   return (
@@ -311,6 +367,8 @@ export default function ProblemScene({ lessonId, speed, paused }) {
       {scene === 'editor' && <EditorScene />}
       {scene === 'pipeline' && <PipelineScene />}
       {scene === 'locks' && <LocksScene />}
+      {scene === 'tasks' && <TasksScene />}
+      {scene === 'services' && <ServicesScene />}
       {scene === 'question' && <div className="q-big">?</div>}
       <div className="scene-cap">{CAPTIONS[scene]}</div>
     </div>

@@ -55,9 +55,18 @@ export const CMD_HINT = {
   sed: 'find and change lines of text',
   awk: 'pick out and print fields',
   diff: 'compare two files line by line',
+  ps: 'list running processes',
+  top: 'show the busiest processes',
+  kill: 'send a signal to a process',
+  sleep: 'wait for some seconds',
+  jobs: 'list background jobs',
+  bg: 'resume a job in the background',
+  fg: 'bring a job to the foreground',
+  systemctl: 'control systemd services',
+  journalctl: 'read the system logs',
 }
 
-const BUILTIN = new Set(['cd', 'pwd', 'echo', 'help', 'clear', 'umask', 'exit'])
+const BUILTIN = new Set(['cd', 'pwd', 'echo', 'help', 'clear', 'umask', 'exit', 'kill', 'jobs', 'bg', 'fg'])
 export const NODE_IDS = ['terminal', 'shell', 'kernel', 'fs']
 
 const FLAG_HINT = {
@@ -95,6 +104,25 @@ const FLAG_HINT = {
   umask: { S: 'show it as letters' },
   sudo: { u: 'run as this user' },
   useradd: { m: 'create the home folder', s: 'login shell', g: 'primary group', G: 'extra groups' },
+  ps: { e: 'every process', A: 'every process', f: 'full format with the parent PID', u: 'only this user', p: 'only this PID', a: 'processes with a terminal' },
+  top: { b: 'batch mode: plain text', n: 'number of snapshots', u: 'only this user', p: 'only this PID' },
+  kill: { l: 'list the signal names', s: 'the signal to send' },
+  jobs: { l: 'also show PIDs', p: 'PIDs only' },
+  journalctl: { u: 'one service only', n: 'last N lines only', p: 'this level and worse', r: 'newest first', f: 'follow new lines', b: 'since the last boot' },
+}
+
+const LONG_HINT = {
+  '--now': 'also start or stop it right now',
+  '--no-pager': 'print it all, without a pager',
+}
+
+const SIGNAL_HINT = {
+  TERM: 'TERM: ask politely to stop (the default)', 15: 'TERM: ask politely to stop (the default)',
+  KILL: 'KILL: end it at once, cannot be ignored', 9: 'KILL: end it at once, cannot be ignored',
+  HUP: 'HUP: hang up (many servers re-read their config)', 1: 'HUP: hang up (many servers re-read their config)',
+  INT: 'INT: interrupt, the same as Ctrl+C', 2: 'INT: interrupt, the same as Ctrl+C',
+  STOP: 'STOP: pause it (cannot be ignored)', 19: 'STOP: pause it (cannot be ignored)',
+  CONT: 'CONT: carry on after a pause', 18: 'CONT: carry on after a pause',
 }
 
 const FIND_PRED_HINT = {
@@ -155,6 +183,12 @@ const KERNEL_TEXT = {
   sed: 'asks the kernel to open and read the file',
   awk: 'asks the kernel to open and read the file',
   diff: 'asks the kernel to open and read both files',
+  ps: 'asks the kernel for its list of processes',
+  top: 'asks the kernel for the CPU, memory and process figures',
+  kill: 'asks the kernel to deliver the signal (only the owner of the process, or root, may)',
+  sleep: 'asks the kernel to wake the program after the time has passed',
+  systemctl: 'asks systemd, the first process on the machine, to act on the service',
+  journalctl: 'asks the kernel to open the journal files',
 }
 
 const FS_TEXT = {
@@ -194,6 +228,10 @@ const FS_TEXT = {
   sed: 'each line is tested against the script and changed if it matches',
   awk: 'each line is split into fields and the pattern/action runs',
   diff: 'both files are read and compared line by line',
+  ps: 'the details of every process are read from /proc',
+  top: 'the figures are read from /proc and added up',
+  systemctl: 'the unit file and the service state are read; enable and disable add or remove a symlink',
+  journalctl: 'the log lines are read from the journal on disk',
   whoami: 'the user name is looked up from the user id',
   id: 'the ids are looked up in the account files',
   chmod: 'the permission bits stored in the inode change: the data does not',
@@ -218,6 +256,7 @@ function parseSegment(toks) {
   let redirect = null
   let input = null
   let errRedirect = null
+  let background = false
   let pending = null
   let mode = null
   const isOpt = (t) => t.startsWith('-') && t.length > 1
@@ -230,6 +269,10 @@ function parseSegment(toks) {
     if (cmd === 'awk' && t === '-F') return true
     if (cmd === 'sudo' && t === '-u') return true
     if (cmd === 'useradd' && (t === '-s' || t === '-g' || t === '-G')) return true
+    if (cmd === 'journalctl' && (t === '-u' || t === '-n' || t === '-p')) return true
+    if (cmd === 'top' && (t === '-n' || t === '-u' || t === '-p')) return true
+    if (cmd === 'ps' && (t === '-u' || t === '-p')) return true
+    if (cmd === 'kill' && t === '-s') return true
     return false
   }
   const items = rest.slice()
@@ -244,6 +287,10 @@ function parseSegment(toks) {
     if (t === '2>' || t === '2>>') {
       errRedirect = { op: t, target: items[i + 1] ?? '' }
       i++
+      continue
+    }
+    if (t === '&') {
+      background = true // a trailing & sends the command to the background
       continue
     }
     if (t === '<') {
@@ -265,7 +312,7 @@ function parseSegment(toks) {
       pending = null
     }
   }
-  return { command: cmd, options, args, roles, redirect, input, errRedirect, mode }
+  return { command: cmd, options, args, roles, redirect, input, errRedirect, background, mode }
 }
 
 // splits a line on top-level |, && and ; into segments, each parsed on its own.
@@ -307,7 +354,8 @@ const joinSegments = (segments, connectors) =>
 export function reachFor(cmd, redirect = false) {
   if (cmd === 'clear') return 0
   if (cmd === 'sudo') return 2 // bare sudo: the kernel is asked to check the rules
-  if (['umask', 'exit'].includes(cmd)) return 1 // shell builtins: the shell changes its own state
+  if (['umask', 'exit', 'jobs', 'bg', 'fg'].includes(cmd)) return 1 // shell builtins: the shell changes its own state
+  if (['kill', 'sleep'].includes(cmd)) return 2 // only the kernel is involved: no file is touched
   if (cmd.includes('/')) return 3 // ./script.sh: the file is read from disk to run it
   if (['cd', 'pwd'].includes(cmd) && !redirect) return cmd === 'cd' ? 2 : 1
   if (redirect) return 3
@@ -320,6 +368,8 @@ export function reachFor(cmd, redirect = false) {
 
 export function optionHint(cmd, opt) {
   if (opt === '--help') return 'show usage'
+  if (cmd === 'kill') return SIGNAL_HINT[opt.slice(1).toUpperCase().replace(/^SIG/, '')] ?? FLAG_HINT.kill[opt.slice(1)] ?? 'a signal name or number'
+  if (LONG_HINT[opt]) return LONG_HINT[opt]
   if (opt.startsWith('--')) return 'long option'
   if (/^-\d+$/.test(opt)) return 'number of lines'
   if (cmd === 'find') return FIND_PRED_HINT[opt] ?? 'changes behaviour'
@@ -338,6 +388,17 @@ export function argHint(cmd, arg, role = null, parts = null) {
     if (cmd === 'cut') return role === '-d' ? 'the delimiter between fields' : role === '-f' ? 'which fields to keep' : 'which characters to keep'
     if (cmd === 'awk' && role === '-F') return 'the field separator'
   }
+  if (role) {
+    if (cmd === 'journalctl') return role === '-u' ? 'which service (unit)' : role === '-n' ? 'how many lines' : 'the priority level'
+    if (cmd === 'top') return role === '-n' ? 'how many snapshots' : role === '-u' ? 'whose processes' : 'which PID'
+    if (cmd === 'ps') return role === '-u' ? 'whose processes' : 'which PID'
+    if (cmd === 'kill') return 'the signal name'
+  }
+  if (cmd === 'ps') return 'a = every user, u = show the owner, x = include programs with no terminal'
+  if (cmd === 'kill') return arg.startsWith('%') ? 'a job number (not a PID)' : 'the process ID to signal'
+  if (cmd === 'sleep') return 'how long to wait, in seconds'
+  if (cmd === 'jobs' || cmd === 'bg' || cmd === 'fg') return 'which job (%1 is job number 1)'
+  if (cmd === 'systemctl' && parts) return parts.args.indexOf(arg) === 0 ? 'what to do with the service' : 'the service (unit) name'
   if (cmd === 'sudo' && parts) return parts.roles[parts.args.indexOf(arg)] === '-u' ? 'who to run as' : parts.args[parts.roles.indexOf(null)] === arg ? 'the command to run as that user' : 'passed on to that command'
   if (cmd === 'su') return arg === '-' ? 'full login: also go to that user\'s home' : 'the user to become'
   if (cmd === 'chmod' && parts) return parts.args.indexOf(arg) === 0 ? 'the new permissions' : 'file to change'
@@ -428,6 +489,7 @@ export function buildPlan(cmds, idleMs = 1800) {
       if (seg.input) plan.push({ kind: 'input', j, si, ms: 600 })
       if (seg.redirect) plan.push({ kind: 'redir', j, si, ms: 600 })
       if (seg.errRedirect) plan.push({ kind: 'redir', j, si, ms: 600 })
+      if (seg.background) plan.push({ kind: 'bg', j, si, ms: 600 })
     })
     plan.push({ kind: 'enter', j, ms: 550 })
     for (let h = 1; h <= lineReach(p); h++) plan.push({ kind: 'hop', j, node: h, ms: 650 })
@@ -467,7 +529,7 @@ export function deriveView(plan, idx, cmds, speed) {
   const parts = parseCommand(cmds[j])
   view.parts = parts
   view.reach = lineReach(parts)
-  view.segViews = parts.segments.map(() => ({ cmdShown: false, optsShown: 0, argsShown: 0, redirShown: false, inputShown: false, opShown: false }))
+  view.segViews = parts.segments.map(() => ({ cmdShown: false, optsShown: 0, argsShown: 0, redirShown: false, inputShown: false, opShown: false, bgShown: false }))
 
   let entering = false
   let finished = false
@@ -481,6 +543,7 @@ export function deriveView(plan, idx, cmds, speed) {
     else if (p.kind === 'opt') sv.optsShown++
     else if (p.kind === 'arg') sv.argsShown++
     else if (p.kind === 'redir') sv.redirShown = true
+    else if (p.kind === 'bg') sv.bgShown = true
     else if (p.kind === 'input') sv.inputShown = true
     else if (p.kind === 'op') sv.opShown = true
     else if (p.kind === 'enter') {
@@ -514,7 +577,7 @@ export function progressFrac(plan, idx) {
   return upto / total
 }
 
-const ERROR_LINE = /^(bash|ls|cat|tree|uname|cd|head|tail|wc|sort|cp|mv|rm|mkdir|rmdir|touch|ln|tar|gzip|gunzip|zip|unzip|stat|file|readlink|less|man|sudo|grep|find|locate|which|whereis|chmod|chown|umask|su|passwd|useradd|id): |: (No such file or directory|Permission denied|Operation not permitted|Is a directory|Not a directory|File exists|Directory not empty)$| is not in the sudoers file\.$|^No manual entry|^\s*zip (error|warning)/
+const ERROR_LINE = /^(bash|ls|cat|tree|uname|cd|head|tail|wc|sort|cp|mv|rm|mkdir|rmdir|touch|ln|tar|gzip|gunzip|zip|unzip|stat|file|readlink|less|man|sudo|grep|find|locate|which|whereis|chmod|chown|umask|su|passwd|useradd|id|top|sleep|systemctl|journalctl): |: (No such file or directory|Permission denied|Operation not permitted|Is a directory|Not a directory|File exists|Directory not empty|Interactive authentication required\.)$| is not in the sudoers file\.$|^No manual entry|^\s*zip (error|warning)|^(Failed to |Job for |Unit \S+ could not be found|Unknown command verb|Too few arguments|error: (unsupported|process ID|user name))/
 export const isErrorLine = (line) => typeof line === 'string' && ERROR_LINE.test(line)
 
 // su prints its Password: prompt first, so a failed su starts with a line that is not an error
@@ -537,6 +600,7 @@ export function captionFor(view, isErr) {
   if (k === 'arg') return 'An argument says what the command works on'
   if (k === 'input') return 'A redirect feeds a file in as input, instead of typing it'
   if (k === 'redir') return 'A redirect sends the output into a file instead of the screen'
+  if (k === 'bg') return 'A & at the end runs the command in the background, so the prompt comes straight back'
   if (k === 'enter') return 'Enter sends the whole line to the shell'
   if (k === 'hop') return hopCaption(cmd, NODE_IDS[view.phase.node], view.parts)
   if (k === 'back') return isErr ? 'The error message travels back to the terminal' : 'The result travels back to the terminal'

@@ -334,7 +334,7 @@ function umaskCommand(sh, args) {
 
 /* ---------- sudo, su, exit ---------- */
 
-const SHELL_ONLY = new Set(['cd', 'umask', 'exit', 'help'])
+const SHELL_ONLY = new Set(['cd', 'umask', 'exit', 'help', 'jobs', 'bg', 'fg'])
 
 function sudoCommand(sh, args, stdin) {
   let target = 'root'
@@ -357,7 +357,7 @@ function sudoCommand(sh, args, stdin) {
   const me = getIdentity()
   if (!isRoot() && !me.groups.includes('sudo')) return err(`${me.name} is not in the sudoers file.`)
   if (!findUser(sh, target)) return err(`sudo: unknown user ${target}`)
-  // cd, umask and exit change the shell itself, so there is no program for sudo to start
+  // cd, umask, exit and the job commands belong to the shell itself, so there is no program for sudo to start
   if (SHELL_ONLY.has(cmd)) return err(`sudo: ${cmd}: command not found`)
 
   setIdentity(identityOf(sh, target))
