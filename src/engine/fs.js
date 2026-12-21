@@ -51,6 +51,8 @@ const USR_BIN_NAMES = [
 const MAN_PAGE_NAMES = ['bash', 'cat', 'ls', 'pwd', ...USR_BIN_NAMES]
 // added with the processes and services lessons; they get fixed inode numbers (see createFs)
 const SVC_BIN_NAMES = ['ps', 'top', 'kill', 'sleep', 'systemctl', 'journalctl']
+// added with the monitoring and scheduling lessons; their inode numbers count up from 131600 (see createFs)
+const MON_BIN_NAMES = ['df', 'du', 'free', 'uptime', 'vmstat', 'crontab', 'at', 'atq', 'atrm']
 
 export const APP_LOG = [
   '2026-12-14 08:00:01 INFO  server started on port 8080',
@@ -168,6 +170,8 @@ export function createFs() {
   // them does not renumber anything that already existed
   let fixedIno = 131500
   const fx = (node) => ({ ...node, ino: fixedIno++ })
+  let monIno = 131600
+  const fm = (node) => ({ ...node, ino: monIno++ })
   const unit = (text) => fx(f(text, { ...R, mtime: '2026-12-02 09:00' }))
   const wants = (name) => fx(lnk('/usr/lib/systemd/system/' + name + '.service'))
 
@@ -322,7 +326,7 @@ export function createFs() {
       tmp: d({}, { ...R, mode: 'rwxrwxrwt' }),
       usr: d(
         {
-          bin: d({ ...Object.fromEntries(USR_BIN_NAMES.map((name) => [name, bin(40000)])), ...Object.fromEntries(SVC_BIN_NAMES.map((name) => [name, fx(bin(40000))])) }, R),
+          bin: d({ ...Object.fromEntries(USR_BIN_NAMES.map((name) => [name, bin(40000)])), ...Object.fromEntries(SVC_BIN_NAMES.map((name) => [name, fx(bin(40000))])), ...Object.fromEntries(MON_BIN_NAMES.map((name) => [name, fm(bin(40000))])) }, R),
           lib: d(
             {
               systemd: fx(
@@ -341,7 +345,7 @@ export function createFs() {
           share: d(
             {
               man: d(
-                { man1: d({ ...Object.fromEntries(MAN_PAGE_NAMES.map((name) => [name + '.1.gz', man()])), ...Object.fromEntries(SVC_BIN_NAMES.map((name) => [name + '.1.gz', fx(man())])) }, R) },
+                { man1: d({ ...Object.fromEntries(MAN_PAGE_NAMES.map((name) => [name + '.1.gz', man()])), ...Object.fromEntries(SVC_BIN_NAMES.map((name) => [name + '.1.gz', fx(man())])), ...Object.fromEntries(MON_BIN_NAMES.map((name) => [name + '.1.gz', fm(man())])) }, R) },
                 R
               ),
             },

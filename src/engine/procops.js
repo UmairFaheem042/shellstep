@@ -54,7 +54,7 @@ export function agoText(secs) {
 
 export const MEM_TOTAL = 3924.1 // MiB
 const MEM_KIB = Math.round(MEM_TOTAL * 1024)
-const LOAD_AVERAGE = '0.92, 0.88, 0.81' // it lags behind reality, as real load averages do
+export const LOAD_AVERAGE = '0.92, 0.88, 0.81' // it lags behind reality, as real load averages do
 
 export function memInfo(sh) {
   const rss = sh.procs.reduce((sum, p) => sum + p.rss, 0) / 1024
@@ -62,6 +62,17 @@ export function memInfo(sh) {
   const cache = 1571.5
   const free = MEM_TOTAL - used - cache
   return { total: MEM_TOTAL, used, free, cache, avail: free + cache * 0.75, swapTotal: 2048 }
+}
+
+// how the CPU time is split, in percent, for a list of processes. top prints it as it is,
+// and vmstat (monops.js) rounds the same figures, so the two tools always agree
+export function cpuShares(list) {
+  const us = list.reduce((s, p) => s + p.cpu, 0)
+  const sy = 0.3 + us * 0.02
+  const wa = 0.1
+  const si = 0.2
+  const id = Math.max(0, 100 - us - sy - wa - si)
+  return { us, sy, wa, si, id }
 }
 
 /* ---------- the process table ---------- */
@@ -498,11 +509,7 @@ function topCommand(sh, args) {
   const m = Math.floor((up % 3600) / 60)
   const upText = `${d ? `${d} day${d > 1 ? 's' : ''}, ` : ''}${h ? `${h}:${p2(m)}` : `${m} min`}`
   const count = (c) => list.filter((p) => p.stat[0] === c).length
-  const us = list.reduce((s, p) => s + p.cpu, 0)
-  const sy = 0.3 + us * 0.02
-  const wa = 0.1
-  const si = 0.2
-  const id = Math.max(0, 100 - us - sy - wa - si)
+  const { us, sy, wa, si, id } = cpuShares(list)
   const cpu = (n) => n.toFixed(1).padStart(5)
   const mem = memInfo(sh)
   const mib = (n) => n.toFixed(1).padStart(8)

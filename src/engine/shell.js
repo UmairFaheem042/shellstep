@@ -9,6 +9,8 @@ import { searchCommands, searchDocs } from './searchops'
 import { textCommands, textDocs } from './textops'
 import { createProcState, freeJobId, parseSleep, procCommands, procDocs, startJob } from './procops'
 import { createServiceState, serviceProcessExited, svcCommands, svcDocs } from './svcops'
+import { monCommands, monDocs } from './monops'
+import { createSchedState, schedCommands, schedDocs } from './schedops'
 
 // built into bash itself, so running one on its own starts no new process
 const BUILTIN_NAMES = new Set(['cd', 'pwd', 'echo', 'umask', 'exit', 'help', 'kill', 'jobs', 'bg', 'fg'])
@@ -76,6 +78,8 @@ const docs = {
   ...textDocs,
   ...procDocs,
   ...svcDocs,
+  ...monDocs,
+  ...schedDocs,
 }
 
 function helpText(name) {
@@ -504,6 +508,8 @@ const commands = {
   ...textCommands,
   ...procCommands,
   ...svcCommands,
+  ...monCommands,
+  ...schedCommands,
 
   help: () => ({
     out: [
@@ -517,6 +523,8 @@ const commands = {
       '  chmod chown umask sudo su exit passwd useradd',
       '  ps top kill sleep jobs bg fg',
       '  systemctl journalctl',
+      '  df du free uptime vmstat',
+      '  crontab at atq atrm',
       '',
       'Redirect output into a file with > (replace) or >> (append).',
       'Redirect a file in as input with <, and errors out with 2> or 2>>.',
@@ -528,7 +536,7 @@ const commands = {
 
 /* ---------- output redirection ---------- */
 
-const ERROR_RE = /^(bash|ls|cat|tree|uname|cd|head|tail|wc|sort|cp|mv|rm|mkdir|rmdir|touch|ln|tar|gzip|gunzip|zip|unzip|stat|file|readlink|less|man|sudo|grep|find|locate|which|whereis|nano|vim|uniq|cut|tr|sed|awk|diff|chmod|chown|umask|su|passwd|useradd|id|top|sleep|systemctl|journalctl): |: (No such file or directory|Permission denied|Operation not permitted|Is a directory|Not a directory|File exists|Directory not empty|Interactive authentication required\.)$| is not in the sudoers file\.$|^Try '|^(Failed to |Job for |Unit \S+ could not be found|Unknown command verb|Too few arguments|error: (unsupported|process ID|user name))/
+const ERROR_RE = /^(bash|ls|cat|tree|uname|cd|head|tail|wc|sort|cp|mv|rm|mkdir|rmdir|touch|ln|tar|gzip|gunzip|zip|unzip|stat|file|readlink|less|man|sudo|grep|find|locate|which|whereis|nano|vim|uniq|cut|tr|sed|awk|diff|chmod|chown|umask|su|passwd|useradd|id|top|sleep|systemctl|journalctl|df|du|free|uptime|vmstat|crontab|at): |: (No such file or directory|Permission denied|Operation not permitted|Is a directory|Not a directory|File exists|Directory not empty|Interactive authentication required\.)$| is not in the sudoers file\.$|^Try '|^(Failed to |Job for |Unit \S+ could not be found|Unknown command verb|Too few arguments|error: (unsupported|process ID|user name))|^(no crontab for |Cannot find jobid |Garbled time$|errors in crontab file)|^"[^"]*":\d+: bad /
 
 function resolveWriteTarget(sh, path) {
   const abs = resolve(sh.cwd, path)
@@ -732,6 +740,7 @@ export function createShell(fs = createFs()) {
     depth: 0, // nesting of sh.exec (a script runs its lines through it)
     ...createProcState(), // procs, pids, jobs: see procops.js
     ...createServiceState(), // services, journal: see svcops.js
+    ...createSchedState(), // crontabs, at jobs: see schedops.js
     get home() {
       return findUser(sh, sh.user).home
     },

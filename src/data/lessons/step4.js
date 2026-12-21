@@ -8,6 +8,8 @@ import textProcessing from './text-processing'
 import usersAndPermissions from './users-and-permissions'
 import processes from './processes'
 import systemdServices from './systemd-services'
+import monitoring from './monitoring-and-performance'
+import scheduleJobs from './schedule-jobs'
 
 // extra lesson data, merged into the course by course.js
 export default {
@@ -21,4 +23,6 @@ export default {
   'users-and-permissions': usersAndPermissions,
   processes,
   'systemd-services': systemdServices,
+  'monitoring-and-performance': monitoring,
+  'schedule-jobs': scheduleJobs,
 }

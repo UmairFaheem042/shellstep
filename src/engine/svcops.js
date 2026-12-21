@@ -86,6 +86,9 @@ function seedJournal() {
   E.push(entry(BOOT + 25, 'sshd', 812, 'ssh.service', 6, 'Server listening on 0.0.0.0 port 22.'))
   E.push(entry(BOOT + 25, 'sshd', 812, 'ssh.service', 6, 'Server listening on :: port 22.'))
   sd(BOOT + 25, 'ssh.service', 'Started ssh.service - OpenBSD Secure Shell server.')
+  // cron's own hourly job, from the system crontab (/etc/crontab: 17 * * * * root cd / && run-parts --report /etc/cron.hourly)
+  E.push(entry(at(0, 8, 17, 1), 'CRON', 1850, 'cron.service', 6, '(root) CMD (cd / && run-parts --report /etc/cron.hourly)'))
+  E.push(entry(at(0, 9, 17, 1), 'CRON', 2010, 'cron.service', 6, '(root) CMD (cd / && run-parts --report /etc/cron.hourly)'))
   sd(at(-2, 9, 0, 1), 'apt-daily.service', 'Started apt-daily.service - Daily apt download activities.')
   const key = 'ED25519 SHA256:q8w2Zk1vJ3mXn0aPYb7LrHcDt5Uv9EoFg4sK6iT2yMA'
   E.push(entry(at(-2, 9, 1, 11), 'sshd', 812, 'ssh.service', 6, `Accepted publickey for dev from 10.0.0.2 port 51322 ssh2: ${key}`))

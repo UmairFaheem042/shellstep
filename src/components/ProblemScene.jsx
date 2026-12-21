@@ -15,6 +15,8 @@ const SCENES = {
   'users-and-permissions': 'locks',
   processes: 'tasks',
   'systemd-services': 'services',
+  'monitoring-and-performance': 'gauges',
+  'schedule-jobs': 'clock',
 }
 
 const CAPTIONS = {
@@ -31,6 +33,8 @@ const CAPTIONS = {
   locks: 'Three people, three files. Who may read, change or run what?',
   tasks: 'The server feels slow. Something is eating the CPU: which program is it?',
   services: 'After a reboot, who starts these programs, and who notices when one dies?',
+  gauges: 'Slow could be CPU, memory or disk. Which one is it?',
+  clock: 'It is 02:30 and the backup must run. Nobody is awake to press enter.',
   question: 'There is a problem to solve. Step through the lesson to solve it.',
 }
 
@@ -352,6 +356,57 @@ function ServicesScene() {
   )
 }
 
+function GaugesScene() {
+  const rows = [
+    ['CPU', 89],
+    ['MEM', 38],
+    ['DISK', 81],
+    ['SWAP', 2],
+  ]
+  return (
+    <>
+      <div className="doc-win">
+        <div className="doc-title">which one is it?</div>
+        <div className="proc-list">
+          {rows.map(([name, pct]) => (
+            <div className={'proc-row' + (pct > 80 ? ' hit' : '')} key={name}>
+              <span />
+              <b>{name}</b>
+              <div className="proc-bar">
+                <i style={{ width: `${pct}%` }} />
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+      <div className="scene-badge">
+        <span>SLOW BECAUSE OF</span>
+        <b className="blink">?</b>
+      </div>
+    </>
+  )
+}
+
+function ClockScene() {
+  const jobs = ['backup.sh', 'report.sh']
+  return (
+    <>
+      <div className="lock-col">
+        <div className="lock-user">02:30</div>
+      </div>
+      <span className="pipe-arrow">→</span>
+      <div className="lock-col">
+        {jobs.map((j, i) => (
+          <div className="lock-file" key={j} style={{ animationDelay: `${i * 0.3}s` }}>
+            {j}
+            <span className="lock-q blink">who runs it?</span>
+          </div>
+        ))}
+      </div>
+    </>
+  )
+}
+
 export default function ProblemScene({ lessonId, speed, paused }) {
   const scene = SCENES[lessonId] ?? 'question'
   return (
@@ -369,6 +424,8 @@ export default function ProblemScene({ lessonId, speed, paused }) {
       {scene === 'locks' && <LocksScene />}
       {scene === 'tasks' && <TasksScene />}
       {scene === 'services' && <ServicesScene />}
+      {scene === 'gauges' && <GaugesScene />}
+      {scene === 'clock' && <ClockScene />}
       {scene === 'question' && <div className="q-big">?</div>}
       <div className="scene-cap">{CAPTIONS[scene]}</div>
     </div>

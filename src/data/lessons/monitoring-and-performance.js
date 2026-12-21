@@ -1,0 +1,140 @@
+export default {
+  statLabels: ['LOAD (1 MIN)', 'MEM AVAILABLE', 'DISK /'],
+  recapLimit: 20, // this lesson uses more than the usual 12 distinct commands
+  suggestions: [
+    'uptime',
+    'free -h',
+    'vmstat 1 5',
+    'df -h',
+    'du -sh ~',
+    'du -h --max-depth=1 ~',
+    'df -i',
+    'man vmstat',
+  ],
+  steps: [
+    {
+      label: 'The question',
+      badge: 'PROBLEM',
+      title: 'The server feels slow. Why?',
+      body: [
+        'A machine can be slow for four different reasons: the CPU is busy, the memory is full, the disk is full, or the disk is simply too slow to answer. They feel the same from the outside, and they have different fixes.',
+        'Before you change anything, measure. Linux has a small tool for each question: uptime for load, free for memory, vmstat for what the CPU and memory are doing right now, df and du for disk space. Each one answers in a second and changes nothing.',
+      ],
+      keyIdea: 'Measure first, then fix. Each of these tools answers one question about the machine.',
+      terminal: [],
+    },
+    {
+      label: 'uptime',
+      badge: 'COMMAND',
+      title: 'uptime: how long, and how busy',
+      body: [
+        'One line tells you the time now, how long the machine has been running (2 days and 31 minutes here), how many people are logged in, and the load average: 0.92, 0.88 and 0.81.',
+        'The three load numbers are the average count of programs that wanted the CPU over the last 1, 5 and 15 minutes. A load of 1.0 means one program was always ready to run. On a machine with one core that is completely full, and on four cores it is a quarter busy. If the first number is bigger than the last, the machine is getting busier. Here they are close to 1: something has been busy for a while.',
+        '-p prints only how long it has been up, in words, and -s prints the moment it started.',
+      ],
+      keyIdea: 'Load is a count of programs waiting for CPU time. Compare it with the number of cores.',
+      stats: { 'LOAD (1 MIN)': '0.92' },
+      terminal: [{ cmd: 'uptime' }, { cmd: 'uptime -p' }, { cmd: 'uptime -s' }],
+    },
+    {
+      label: 'free',
+      badge: 'COMMAND',
+      title: 'free: is memory the problem?',
+      body: [
+        'Plain free counts in kibibytes, which is hard to read, so almost everyone types free -h. The machine has 3.8Gi of RAM in total. used is 1.5Gi, and free is only 807Mi.',
+        'That small free number is not a problem. buff/cache (1.5Gi) is memory the kernel is using to keep recently read files, and it hands it back the moment a program asks. The column to trust is available (1.9Gi): how much a new program could really get. Swap is 2.0Gi and 0B used, so the machine is not out of memory.',
+      ],
+      keyIdea: 'Read available, not free. Trouble is a small available number and swap that is filling up.',
+      stats: { 'MEM AVAILABLE': '1.9Gi' },
+      terminal: [{ cmd: 'free' }, { cmd: 'free -h' }],
+    },
+    {
+      label: 'vmstat',
+      badge: 'COMMAND',
+      title: 'vmstat: what is it doing right now?',
+      body: [
+        'vmstat puts processes, memory, swap, disk and CPU on one line. Run on its own it prints a single line, and that line is the average since boot: 98% idle (id), because the machine has been quiet for two days. It is not what is happening now.',
+        'Give it a delay and a count, vmstat 1 5, and you get one line per second. Now the CPU columns say us 89 or 90 (user programs), sy 2 and only 8 or 9 idle. r is 1: one program is ready to run. si and so are 0, so nothing is being swapped, and wa is 0, so the CPU is not waiting for the disk. The CPU is the bottleneck. (A real vmstat 1 5 takes five seconds. The practice shell does not wait.)',
+      ],
+      keyIdea: 'Ignore the first vmstat line. us + sy near 100 is a busy CPU, wa is waiting for disk, si and so are swapping.',
+      terminal: [{ cmd: 'vmstat' }, { cmd: 'vmstat 1 5' }],
+    },
+    {
+      label: 'df',
+      badge: 'COMMAND',
+      title: 'df: how full are the disks?',
+      body: [
+        'df lists every mounted file system with its size, how much is used and how much is left. Use -h to read it. The line that matters is the one mounted on /: /dev/sda2 is 30G, 23G is used and 5.4G is left, which is 81%.',
+        'The tmpfs lines live in RAM and are not real disks. The app saw the same thing at 09:02, and it is in its log: WARN  disk usage at 81%. Give df a path, df -h /, and it shows only the file system that holds that path.',
+      ],
+      keyIdea: 'df answers which disk is filling up. Above 90% on / is the time to act.',
+      stats: { 'DISK /': '81% used' },
+      terminal: [{ cmd: 'df -h' }, { cmd: 'grep -i disk /var/log/app.log' }, { cmd: 'df -h /' }],
+    },
+    {
+      label: 'inodes',
+      badge: 'CONCEPT',
+      title: 'Out of space can also mean out of inodes',
+      body: [
+        'Every file uses one inode, a small record that says who owns it and where its data is. A file system is made with a fixed number of them. If a program writes millions of tiny files, the inodes run out while there is still plenty of free space, and you get "No space left on device" with df -h looking fine.',
+        'df -i counts inodes instead of space. For / it shows 1966080 in total, 412346 used and 21% in use, so there is room. If you ever see No space left on device and df -h shows free space, run df -i next.',
+      ],
+      keyIdea: 'Two limits: space and number of files. df -h checks the first, df -i checks the second.',
+      terminal: [{ cmd: 'df -i /' }],
+    },
+    {
+      label: 'du',
+      badge: 'COMMAND',
+      title: 'du: who is using the space?',
+      body: [
+        'df tells you the disk is full. du tells you which folder filled it. du adds up the size of every file below the folders you name. -s prints one total per argument and -h makes it readable: du -sh ~ says your home folder uses 8.9M.',
+        'To see where the 8.9M goes, du -h --max-depth=1 ~ shows each folder one level down, and du -sh ~/* | sort -h lists them smallest to largest. Downloads, at 8.6M, is almost all of it. sort -h understands K, M and G. Notice notes.txt is 4.0K: du counts whole 4K blocks, so even a tiny file takes one.',
+      ],
+      keyIdea: 'du -sh * | sort -h is the quickest way to find the biggest thing in a folder.',
+      terminal: [{ cmd: 'du -sh ~' }, { cmd: 'du -h --max-depth=1 ~' }, { cmd: 'du -sh ~/* | sort -h' }],
+    },
+    {
+      label: 'Drilling down',
+      badge: 'COMMAND',
+      title: 'Follow the big number down',
+      body: [
+        'Home is only 8.9M, nowhere near the 23G that df reports, so the space must be somewhere else. Repeat the same move one level at a time, starting from the top. du -ah lists every file as well as every folder, and sort -rh | head -n 3 keeps the three largest. In /var/log it is access.log at 3.7M, and the two lines under it are just its folders adding it up.',
+        'du cannot look inside folders you may not read. du -sh /root prints "Permission denied" and a size of 4.0K: that is only the folder itself, not what is inside. Run it with sudo to see the real number. A size that looks too small next to an error is a warning that it is an undercount.',
+      ],
+      keyIdea: 'Every folder line includes everything below it, so the biggest lines are the path to the culprit.',
+      terminal: [
+        { cmd: 'du -ah /var/log | sort -rh | head -n 3' },
+        { cmd: 'du -sh /root' },
+        { cmd: 'sudo du -sh /root' },
+      ],
+    },
+    {
+      label: 'Triage',
+      badge: 'COMMAND',
+      title: 'Put the tools together',
+      body: [
+        'Back to the slow server. uptime said load was near 1, free showed plenty available, vmstat said the CPU was 90% busy with nothing in swap, and df showed a full disk but nothing that slows the CPU. So the cause is a CPU hog. top -b -n 1 | head -n 12 names it: PID 1530, node, at 87.4% CPU.',
+        'kill 1530 stops it (you learned that in Processes). Run vmstat 1 3 again: idle is back to 98 or 99, and r is 0. free -h shows the 200 MB or so it was holding come back: used drops to 1.3Gi. But uptime still says 0.92: load averages move slowly, so the 1-minute number fades over a minute or so and the 15-minute one over a quarter of an hour.',
+      ],
+      keyIdea: 'Work through the questions in order: load, memory, CPU, disk. Then find the process with top.',
+      terminal: [
+        { cmd: 'top -b -n 1 | head -n 12' },
+        { cmd: 'kill 1530' },
+        { cmd: 'vmstat 1 3' },
+        { cmd: 'free -h' },
+        { cmd: 'uptime' },
+      ],
+    },
+    {
+      label: 'Recap',
+      badge: 'RECAP',
+      title: 'What you can do now',
+      body: [
+        'uptime shows load, free -h shows memory (read available), vmstat 1 5 shows what the CPU and swap are doing right now (skip its first line), df -h shows which disk is full and df -i whether it ran out of files, and du -sh * | sort -h finds the biggest folder.',
+        'Together with top and kill from the Processes lesson, that is enough to find out why a machine is slow and to stop the cause.',
+      ],
+      keyIdea: 'Next up: run commands on a timer, with cron and at, in Schedule jobs.',
+      terminal: [],
+    },
+  ],
+}

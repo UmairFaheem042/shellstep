@@ -295,7 +295,7 @@ const raw = [
       {
         id: "schedule-jobs",
         title: "Schedule jobs",
-        summary: "Run commands on a timer with cron, at and systemd timers.",
+        summary: "Run commands on a timer with cron, or once, later, with at.",
       },
     ],
   },

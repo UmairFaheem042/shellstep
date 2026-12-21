@@ -64,6 +64,15 @@ export const CMD_HINT = {
   fg: 'bring a job to the foreground',
   systemctl: 'control systemd services',
   journalctl: 'read the system logs',
+  df: 'show free space on each disk',
+  du: 'show the space a folder uses',
+  free: 'show memory use',
+  uptime: 'show uptime and load',
+  vmstat: 'show CPU, memory and I/O',
+  crontab: 'edit the list of timed jobs',
+  at: 'run a command once, later',
+  atq: 'list the waiting at jobs',
+  atrm: 'cancel an at job',
 }
 
 const BUILTIN = new Set(['cd', 'pwd', 'echo', 'help', 'clear', 'umask', 'exit', 'kill', 'jobs', 'bg', 'fg'])
@@ -93,7 +102,7 @@ const FLAG_HINT = {
   unzip: { l: 'list only', o: 'overwrite', d: 'destination' },
   grep: { i: 'ignore case', n: 'line numbers', r: 'recursive', v: 'invert match', c: 'count only', l: 'names only', E: 'extended regex' },
   whereis: { b: 'binary only', m: 'manual only' },
-  sort: { r: 'reverse', n: 'numeric sort', u: 'drop duplicates' },
+  sort: { r: 'reverse', n: 'numeric sort', h: 'sizes like 4.0K and 2M', u: 'drop duplicates' },
   uniq: { c: 'show counts', d: 'repeated only', u: 'non-repeated only' },
   sed: { n: 'no auto-print' },
   cut: { d: 'the delimiter', f: 'which fields', c: 'which characters' },
@@ -109,6 +118,13 @@ const FLAG_HINT = {
   kill: { l: 'list the signal names', s: 'the signal to send' },
   jobs: { l: 'also show PIDs', p: 'PIDs only' },
   journalctl: { u: 'one service only', n: 'last N lines only', p: 'this level and worse', r: 'newest first', f: 'follow new lines', b: 'since the last boot' },
+  df: { h: 'human-readable sizes', H: 'human sizes, powers of 1000', k: '1K blocks', m: '1M blocks', T: 'show the file system type', i: 'inodes instead of space', t: 'only this type', x: 'leave this type out' },
+  du: { h: 'human-readable sizes', s: 'one total only', a: 'files too', c: 'grand total', d: 'how many levels deep', k: '1K blocks', m: '1M blocks', b: 'bytes' },
+  free: { h: 'human-readable sizes', b: 'bytes', k: 'kibibytes', m: 'mebibytes', g: 'gibibytes', t: 'add a total line', w: 'wide: buffers and cache apart' },
+  uptime: { p: 'pretty: only how long', s: 'since: when it started' },
+  vmstat: { a: 'active and inactive memory', s: 'event counters', S: 'unit for the memory columns' },
+  crontab: { l: 'list', r: 'remove', e: 'edit', u: 'whose crontab' },
+  at: { f: 'read the commands from a file', l: 'list the waiting jobs', d: 'delete a job', c: 'show what a job runs' },
 }
 
 const LONG_HINT = {
@@ -189,6 +205,15 @@ const KERNEL_TEXT = {
   sleep: 'asks the kernel to wake the program after the time has passed',
   systemctl: 'asks systemd, the first process on the machine, to act on the service',
   journalctl: 'asks the kernel to open the journal files',
+  df: 'asks the kernel how full each mounted disk is',
+  du: 'asks the kernel to walk the folders and add up their sizes',
+  free: 'asks the kernel for its memory counters',
+  uptime: 'asks the kernel how long it has been running and how busy it is',
+  vmstat: 'asks the kernel for its CPU, memory and I/O counters',
+  crontab: 'the crontab command stores your list where the cron daemon will read it',
+  at: 'the at command stores the job where the atd daemon will find it',
+  atq: 'asks the at queue which jobs are waiting',
+  atrm: 'asks the at queue to drop the job',
 }
 
 const FS_TEXT = {
@@ -232,6 +257,15 @@ const FS_TEXT = {
   top: 'the figures are read from /proc and added up',
   systemctl: 'the unit file and the service state are read; enable and disable add or remove a symlink',
   journalctl: 'the log lines are read from the journal on disk',
+  df: 'the size and free space of every mounted file system are read',
+  du: 'every file below is read and its size added up',
+  free: 'the memory figures are read from /proc/meminfo',
+  uptime: 'the boot time and the load are read from /proc',
+  vmstat: 'the counters are read from /proc and shown as one line',
+  crontab: 'your list of timed jobs is saved, and cron is told to read it again',
+  at: 'the job and its commands are saved in the at queue',
+  atq: 'the waiting jobs are read from the at queue',
+  atrm: 'the job file is removed from the at queue',
   whoami: 'the user name is looked up from the user id',
   id: 'the ids are looked up in the account files',
   chmod: 'the permission bits stored in the inode change: the data does not',
@@ -271,6 +305,11 @@ function parseSegment(toks) {
     if (cmd === 'useradd' && (t === '-s' || t === '-g' || t === '-G')) return true
     if (cmd === 'journalctl' && (t === '-u' || t === '-n' || t === '-p')) return true
     if (cmd === 'top' && (t === '-n' || t === '-u' || t === '-p')) return true
+    if (cmd === 'df' && (t === '-t' || t === '-x')) return true
+    if (cmd === 'du' && t === '-d') return true
+    if (cmd === 'vmstat' && t === '-S') return true
+    if (cmd === 'crontab' && t === '-u') return true
+    if (cmd === 'at' && t === '-f') return true
     if (cmd === 'ps' && (t === '-u' || t === '-p')) return true
     if (cmd === 'kill' && t === '-s') return true
     return false
@@ -394,7 +433,20 @@ export function argHint(cmd, arg, role = null, parts = null) {
     if (cmd === 'ps') return role === '-u' ? 'whose processes' : 'which PID'
     if (cmd === 'kill') return 'the signal name'
   }
+  if (role) {
+    if (cmd === 'df') return role === '-t' ? 'only this file system type' : 'leave this file system type out'
+    if (cmd === 'du') return 'how many folder levels to show'
+    if (cmd === 'vmstat') return 'the unit: k, K, m or M'
+    if (cmd === 'crontab') return 'whose crontab (root only)'
+    if (cmd === 'at') return 'the file that holds the commands'
+  }
   if (cmd === 'ps') return 'a = every user, u = show the owner, x = include programs with no terminal'
+  if (cmd === 'df') return 'show only the disk that holds this path'
+  if (cmd === 'du') return 'the folder or file to measure'
+  if (cmd === 'vmstat') return parts && parts.args.indexOf(arg) === 0 ? 'seconds between lines' : 'how many lines to print'
+  if (cmd === 'crontab') return arg === '-' ? 'read the new crontab from the pipe' : 'a file that holds the new crontab'
+  if (cmd === 'at') return 'when to run it, for example 17:30 or now + 2 hours'
+  if (cmd === 'atrm') return 'the job number from atq'
   if (cmd === 'kill') return arg.startsWith('%') ? 'a job number (not a PID)' : 'the process ID to signal'
   if (cmd === 'sleep') return 'how long to wait, in seconds'
   if (cmd === 'jobs' || cmd === 'bg' || cmd === 'fg') return 'which job (%1 is job number 1)'
@@ -577,7 +629,7 @@ export function progressFrac(plan, idx) {
   return upto / total
 }
 
-const ERROR_LINE = /^(bash|ls|cat|tree|uname|cd|head|tail|wc|sort|cp|mv|rm|mkdir|rmdir|touch|ln|tar|gzip|gunzip|zip|unzip|stat|file|readlink|less|man|sudo|grep|find|locate|which|whereis|chmod|chown|umask|su|passwd|useradd|id|top|sleep|systemctl|journalctl): |: (No such file or directory|Permission denied|Operation not permitted|Is a directory|Not a directory|File exists|Directory not empty|Interactive authentication required\.)$| is not in the sudoers file\.$|^No manual entry|^\s*zip (error|warning)|^(Failed to |Job for |Unit \S+ could not be found|Unknown command verb|Too few arguments|error: (unsupported|process ID|user name))/
+const ERROR_LINE = /^(bash|ls|cat|tree|uname|cd|head|tail|wc|sort|cp|mv|rm|mkdir|rmdir|touch|ln|tar|gzip|gunzip|zip|unzip|stat|file|readlink|less|man|sudo|grep|find|locate|which|whereis|chmod|chown|umask|su|passwd|useradd|id|top|sleep|systemctl|journalctl|df|du|free|uptime|vmstat|crontab|at): |: (No such file or directory|Permission denied|Operation not permitted|Is a directory|Not a directory|File exists|Directory not empty|Interactive authentication required\.)$| is not in the sudoers file\.$|^No manual entry|^\s*zip (error|warning)|^(Failed to |Job for |Unit \S+ could not be found|Unknown command verb|Too few arguments|error: (unsupported|process ID|user name))|^(no crontab for |Cannot find jobid |Garbled time$|errors in crontab file)|^"[^"]*":\d+: bad /
 export const isErrorLine = (line) => typeof line === 'string' && ERROR_LINE.test(line)
 
 // su prints its Password: prompt first, so a failed su starts with a line that is not an error

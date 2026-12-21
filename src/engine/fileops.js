@@ -75,11 +75,12 @@ export const fileDocs = {
   },
   sort: {
     short: 'sort lines of text',
-    synopsis: 'sort [-rnu] [FILE]...',
+    synopsis: 'sort [-rnhu] [FILE]...',
     desc: 'Sort the lines of each FILE, or of standard input if none is given, and print them in order.',
     options: [
       ['-r', 'reverse the order'],
       ['-n', 'sort by numeric value instead of text'],
+      ['-h', 'sort by human-readable sizes such as 4.0K, 12M and 3G'],
       ['-u', 'drop duplicate lines, keeping one of each'],
     ],
   },
@@ -694,7 +695,7 @@ export const fileCommands = {
   tail: (sh, args, stdin) => headTail('tail', sh, args, stdin),
 
   sort: (sh, args, stdin) => {
-    const p = parseFlags('sort', args, 'rnu', { '--reverse': 'r', '--numeric-sort': 'n', '--unique': 'u' })
+    const p = parseFlags('sort', args, 'rnhu', { '--reverse': 'r', '--numeric-sort': 'n', '--human-numeric-sort': 'h', '--unique': 'u' })
     if (p.error) return err(...p.error)
     let lines
     if (p.rest.length) {
@@ -712,7 +713,14 @@ export const fileCommands = {
       return err('sort: give it a file name, for example: sort notes.txt')
     }
     let out = [...lines]
-    if (p.flags.has('n')) out.sort((a, b) => (parseFloat(a) || 0) - (parseFloat(b) || 0) || (a < b ? -1 : a > b ? 1 : 0))
+    if (p.flags.has('h')) {
+      // 4.0K, 12M, 3G: the number times its unit, so that 900K sorts before 2M
+      const size = (line) => {
+        const m = /^\s*(\d+(?:\.\d+)?)([KMGT]?)/.exec(line)
+        return m ? Number(m[1]) * 1024 ** ' KMGT'.indexOf(m[2] || ' ') : 0
+      }
+      out.sort((a, b) => size(a) - size(b) || (a < b ? -1 : a > b ? 1 : 0))
+    } else if (p.flags.has('n')) out.sort((a, b) => (parseFloat(a) || 0) - (parseFloat(b) || 0) || (a < b ? -1 : a > b ? 1 : 0))
     else out.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
     if (p.flags.has('u')) out = out.filter((line, i) => i === 0 || line !== out[i - 1])
     if (p.flags.has('r')) out.reverse()
