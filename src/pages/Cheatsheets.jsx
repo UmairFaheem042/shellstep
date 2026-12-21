@@ -97,8 +97,8 @@ export default function Cheatsheets() {
 
       {cards.length ? (
         <div className="sheet-grid">
-          {cards.map(({ mod: m, groups, count }) => (
-            <section className="sheet-card" key={m.id} aria-labelledby={`sheet-${m.id}`}>
+          {cards.map(({ mod: m, groups, count }, i) => (
+            <section className="sheet-card" key={m.id} style={{ '--i': i }} aria-labelledby={`sheet-${m.id}`}>
               <div className="sheet-meta">
                 <Folder size={16} color={m.color} fill={m.color} /> MODULE {m.num}
               </div>

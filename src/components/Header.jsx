@@ -2,14 +2,16 @@ import { useEffect, useState } from 'react'
 import { Link, useMatch } from 'react-router-dom'
 import { Moon, Search, Sun } from 'lucide-react'
 import { allLessons, isDone } from '../data/course'
+import BuiltBy from './BuiltBy'
 import LessonPicker from './LessonPicker'
+import LogoMark from './LogoMark'
 import SearchPalette from './SearchPalette'
 
 export default function Header({ progress }) {
   const [theme, setTheme] = useState(() => localStorage.getItem('shellstep:theme') || 'light')
   const [searching, setSearching] = useState(false)
   const match = useMatch('/learn/:lessonId')
-  const onCheatsheets = useMatch('/cheatsheets')
+  const onLearn = !!match
   const doneCount = allLessons.filter((l) => isDone(l, progress)).length
 
   useEffect(() => {
@@ -31,24 +33,29 @@ export default function Header({ progress }) {
   return (
     <header className="app-header">
       <Link to="/learn" className="brand" aria-label="shellstep home">
-        shell<span>step</span>
+        <LogoMark className="brand-mark" />
+        <span className="brand-text">
+          shell<span>step</span>
+        </span>
       </Link>
 
       {/* the lesson picker only belongs on the Learn pages */}
-      {!onCheatsheets && (
+      {onLearn && (
         <LessonPicker key={match?.params.lessonId} lessonId={match?.params.lessonId} progress={progress} />
       )}
 
       <div className="header-right">
-        <span className="header-progress">
-          {doneCount} of {allLessons.length} lessons done
-        </span>
+        {onLearn && (
+          <span className="header-progress">
+            {doneCount} of {allLessons.length} lessons done
+          </span>
+        )}
         <button className="btn search-btn" onClick={() => setSearching(true)}>
           <Search size={16} className="search-ico" aria-label="Search" /> <span className="search-label">Search</span> <kbd>Ctrl K</kbd>
         </button>
-        {/* one button that always goes to the other page: Cheatsheets from a lesson, Learn from the cheatsheets */}
-        <Link to={onCheatsheets ? '/learn' : '/cheatsheets'} className="btn">
-          {onCheatsheets ? 'Learn' : 'Cheatsheets'}
+        {/* one button that goes to the other page: Cheatsheets from a lesson, Learn from anywhere else */}
+        <Link to={onLearn ? '/cheatsheets' : '/learn'} className="btn">
+          {onLearn ? 'Cheatsheets' : 'Learn'}
         </Link>
         <button
           className="icon-btn"
@@ -57,6 +64,8 @@ export default function Header({ progress }) {
         >
           {theme === 'light' ? <Moon size={17} /> : <Sun size={17} />}
         </button>
+        {/* last, so its popover opens leftwards and never runs off the right edge of the screen */}
+        <BuiltBy />
       </div>
 
       {searching && <SearchPalette onClose={() => setSearching(false)} />}

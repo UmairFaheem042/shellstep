@@ -107,7 +107,10 @@ body {
 
 button { font-family: inherit; color: inherit; }
 h1, h2, h3, p { margin: 0; }
-:focus-visible { outline: 2px solid var(--coral); outline-offset: 2px; }
+/* the coral focus ring is for buttons only (also links styled as buttons): no ring on the logo,
+   links, scrollable panels or anything else. Inputs show focus with their own border instead. */
+:focus-visible { outline: none; }
+button:focus-visible, .btn:focus-visible { outline: 2px solid var(--coral); outline-offset: 2px; }
 
 kbd {
   font: inherit; font-size: 12px; font-weight: 600;
@@ -150,8 +153,9 @@ kbd {
   background: var(--bg);
   position: sticky; top: 0; z-index: 30;
 }
-.brand { font-size: 26px; font-weight: 800; letter-spacing: -0.03em; color: var(--ink); text-decoration: none; justify-self: start; }
-.brand span { color: var(--coral-ink); }
+.brand { display: inline-flex; align-items: center; gap: 10px; font-size: 26px; font-weight: 800; letter-spacing: -0.03em; color: var(--ink); text-decoration: none; justify-self: start; }
+.brand-mark { flex: none; width: 34px; height: 34px; }
+.brand-text span { color: var(--coral-ink); }
 .header-right { display: flex; align-items: center; gap: 10px; justify-self: end; grid-column: -2 / -1; }
 .header-progress { margin-right: 6px; font-size: 14px; color: var(--muted); white-space: nowrap; }
 .header-right .btn { height: 38px; }
@@ -254,6 +258,7 @@ kbd {
   border: 1.5px solid var(--line-strong); border-radius: var(--r-sm);
   background: var(--card); color: var(--ink); font: inherit; font-size: 14px;
 }
+.notes:focus { border-color: var(--coral); }
 .shortcuts { font-size: 12px; color: var(--muted); }
 .coming-soon { margin: auto; text-align: center; color: var(--muted); padding: 40px 0; }
 .coming-soon h2 { color: var(--ink); margin-bottom: 8px; }
@@ -475,6 +480,80 @@ kbd {
 .copy-btn:hover { background: color-mix(in srgb, var(--ink) 6%, transparent); color: var(--ink); }
 .copy-btn.done { border-color: var(--ok); color: var(--ok); }
 
+/* "built by" button in the header, its popover, and the About page */
+.about-wrap { position: relative; }
+.about-pop {
+  position: absolute; top: calc(100% + 10px); right: 0; z-index: 50;
+  width: min(320px, calc(100vw - 32px)); padding: 18px;
+  display: flex; flex-direction: column; gap: 12px;
+  border: 1px solid var(--line); border-radius: 22px;
+  background: var(--card); box-shadow: 0 18px 50px rgba(18, 23, 43, 0.16);
+  animation: enter-rise-sm 0.22s var(--ease-out) backwards;
+}
+:root[data-theme='dark'] .about-pop { box-shadow: 0 18px 50px rgba(0, 0, 0, 0.5); }
+.about-who { display: flex; align-items: center; gap: 12px; }
+.about-avatar { flex: none; width: 44px; height: 44px; display: grid; place-items: center; border-radius: 50%; background: var(--coral); color: var(--on-coral); font-size: 15px; font-weight: 800; letter-spacing: 0.02em; }
+.about-avatar.big { width: 56px; height: 56px; font-size: 19px; }
+.about-eyebrow { font-size: 12px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+.about-name { font-size: 17px; font-weight: 800; letter-spacing: -0.01em; }
+.about-name.big { font-size: 22px; }
+.about-line { font-size: 14px; line-height: 1.55; color: var(--muted); }
+.about-more { display: inline-flex; align-items: center; gap: 6px; align-self: flex-start; font-size: 14px; font-weight: 700; color: var(--coral-ink); text-decoration: none; }
+.about-more:hover { text-decoration: underline; }
+
+.about-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 18px; align-items: start; margin-top: 36px; }
+.about-card { display: flex; flex-direction: column; gap: 12px; padding: 26px 28px; border: 1px solid var(--line); border-radius: var(--r-card); background: var(--card); }
+.about-card h3 { font-size: 20px; letter-spacing: -0.01em; }
+.about-card p { font-size: 15px; line-height: 1.65; color: var(--muted); }
+.about-card b { color: var(--ink); }
+.about-card code { font-family: var(--mono); font-size: 13.5px; color: var(--ink); }
+.about-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 6px; }
+
+/* ---------- Motion: things ease in when a page, lesson or step appears ----------
+   Every rule uses `backwards` fill, so nothing is left behind once it has played (no stray
+   transform on the fixed step bar or on popovers). Keyframes are named so they never clash
+   with the scene animations above. */
+:root { --ease-out: cubic-bezier(0.22, 0.8, 0.3, 1); }
+@keyframes enter-rise { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+@keyframes enter-rise-sm { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+@keyframes enter-fade { from { opacity: 0; } to { opacity: 1; } }
+
+/* Learn page: it plays again for every lesson (LessonView is remounted per lesson) */
+.rail { animation: enter-fade 0.45s var(--ease-out) backwards; }
+.step-col { animation: enter-fade 0.45s var(--ease-out) 0.05s backwards; }
+.stage-col { animation: enter-fade 0.45s var(--ease-out) 0.1s backwards; }
+.term-card { animation: enter-rise 0.55s var(--ease-out) 0.12s backwards; }
+.stage-bottom > .card { animation: enter-rise 0.55s var(--ease-out) 0.22s backwards; }
+.stage-bottom > .card + .card { animation-delay: 0.3s; }
+.rail-btn { animation: enter-rise-sm 0.4s var(--ease-out) backwards; animation-delay: calc(40ms + var(--n, 0) * 25ms); }
+.step-actions, .step-foot > .notes { animation: enter-rise-sm 0.4s var(--ease-out) 0.2s backwards; }
+
+/* a new step: the words come in one after the other (.step-main is keyed by the step number) */
+.step-main > * { animation: enter-rise-sm 0.45s var(--ease-out) backwards; }
+.step-main > :nth-child(2) { animation-delay: 0.05s; }
+.step-main > :nth-child(3) { animation-delay: 0.1s; }
+.step-main > :nth-child(4) { animation-delay: 0.16s; }
+
+/* Cheatsheets page: header block, then the module cards one by one */
+.page > :not(.sheet-grid) { animation: enter-rise-sm 0.5s var(--ease-out) backwards; }
+.page > :nth-child(2) { animation-delay: 0.04s; }
+.page > :nth-child(3) { animation-delay: 0.08s; }
+.page > :nth-child(4) { animation-delay: 0.12s; }
+.page > :nth-child(n + 5) { animation-delay: 0.16s; }
+.sheet-card { animation: enter-rise 0.55s var(--ease-out) backwards; animation-delay: calc(0.18s + var(--i, 0) * 60ms); }
+
+/* small things that were abrupt */
+.sheet-search { transition: border-color 0.2s; }
+/* the picker is centred with a transform, so it only fades; the search palette may also rise */
+.picker-pop { animation: enter-fade 0.2s var(--ease-out) backwards; }
+.palette-back { animation: enter-fade 0.2s var(--ease-out) backwards; }
+.palette { animation: enter-rise-sm 0.25s var(--ease-out) backwards; }
+
+@media (prefers-reduced-motion: reduce) {
+  .rail, .step-col, .stage-col, .term-card, .stage-bottom > .card, .rail-btn, .step-actions, .step-foot > .notes,
+  .step-main > *, .page > *, .sheet-card, .picker-pop, .palette-back, .palette, .about-pop { animation: none; }
+}
+
 /* ---------- Responsive ---------- */
 /* Zoomed in past about 125% (or any window under 1100px wide): one column.
    The stage (terminal, flow, filesystem) comes first, the words and buttons are stacked below it,
@@ -518,4 +597,10 @@ kbd {
   .search-btn kbd, .search-btn .search-label { display: none; }
   .search-ico { display: block; }
   .search-btn { padding: 0 14px; }
+  /* zoomed in a lot (or a phone): the name goes, the icon stays */
+  .brand-text { display: none; }
+}
+/* on a very narrow screen the icon and four controls no longer fit on one line: the controls get their own row */
+@media (max-width: 340px) {
+  .header-right { grid-column: 1 / -1; justify-self: stretch; justify-content: space-between; gap: 6px; }
 }

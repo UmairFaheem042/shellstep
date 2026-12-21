@@ -217,6 +217,7 @@ export default function LessonView({ lesson, setProgress }) {
             title={s.label}
             aria-label={`Step ${i + 1}: ${s.label}`}
             aria-current={i === step ? 'step' : undefined}
+            style={{ '--n': Math.min(i, 12) }}
             onClick={() => {
               setStep(i)
               setNonce((n) => n + 1)
@@ -231,7 +232,8 @@ export default function LessonView({ lesson, setProgress }) {
       {/* ---- middle: the current step in words ---- */}
       <section className="step-col">
         {/* the words grow to fill the column, so the buttons below sit at the bottom of the screen */}
-        <div className="step-main">
+        {/* keyed by the step, so the words ease in again each time the step changes */}
+        <div className="step-main" key={step}>
           <div className="eyebrow">{eyebrow}</div>
           {hasSteps ? (
             <>
