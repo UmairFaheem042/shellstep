@@ -454,6 +454,28 @@ kbd {
 .sheet-card p { color: var(--muted); font-size: 14px; }
 .sheet-foot { display: flex; justify-content: space-between; margin-top: auto; padding-top: 12px; font-size: 13px; color: var(--muted); }
 
+/* search, module cards with their command rows, copy buttons */
+.sheet-search { display: flex; align-items: center; gap: 12px; max-width: 560px; height: 52px; margin-top: 28px; padding: 0 14px 0 20px; border: 1.5px solid var(--line-strong); border-radius: 999px; background: var(--card); color: var(--muted); }
+.sheet-search:focus-within { border-color: var(--coral); }
+.sheet-search input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--ink); font: inherit; font-size: 16px; }
+.sheet-search input::-webkit-search-cancel-button { display: none; }
+.sheet-clear { display: grid; place-items: center; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--muted); cursor: pointer; }
+.sheet-clear:hover { background: color-mix(in srgb, var(--ink) 8%, transparent); color: var(--ink); }
+.sheet-count { margin: -4px 0 18px; font-size: 14px; color: var(--muted); }
+.sheet-empty { padding: 36px 24px; border: 1px dashed var(--line-strong); border-radius: var(--r-card); text-align: center; color: var(--muted); }
+.sheet-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 400px), 1fr)); gap: 18px; align-items: start; }
+.sheet-group { margin-top: 10px; }
+.sheet-group h4 { margin: 0 0 4px; font-size: 12px; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; color: var(--teal); }
+.sheet-group ul { list-style: none; margin: 0; padding: 0; }
+.sheet-row { display: flex; align-items: flex-start; gap: 10px; padding: 8px 0; border-top: 1px solid var(--line); }
+.sheet-row:first-child { border-top: 0; }
+.sheet-cmd { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.sheet-cmd code { font-family: var(--mono); font-size: 13.5px; font-weight: 500; color: var(--ink); overflow-wrap: anywhere; }
+.sheet-cmd span { font-size: 13px; color: var(--muted); }
+.copy-btn { flex: none; display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 1.5px solid var(--line-strong); border-radius: 50%; background: transparent; color: var(--muted); cursor: pointer; transition: background 0.15s, color 0.15s, border-color 0.15s; }
+.copy-btn:hover { background: color-mix(in srgb, var(--ink) 6%, transparent); color: var(--ink); }
+.copy-btn.done { border-color: var(--ok); color: var(--ok); }
+
 /* ---------- Responsive ---------- */
 /* Zoomed in past about 125% (or any window under 1100px wide): one column.
    The stage (terminal, flow, filesystem) comes first, the words and buttons are stacked below it,
