@@ -446,7 +446,6 @@ kbd {
 .page-title { font-size: 44px; line-height: 1.1; font-weight: 800; letter-spacing: -0.03em; margin: 0 0 12px; }
 .page-sub { color: var(--muted); max-width: 640px; font-size: 16px; }
 .section-label { font-size: 13px; font-weight: 800; letter-spacing: 0.08em; color: var(--coral-ink); margin: 40px 0 14px; }
-.card-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: 18px; }
 .sheet-card { padding: 22px 24px; border: 1px solid var(--line); border-radius: var(--r-card); background: var(--card); display: flex; flex-direction: column; gap: 8px; transition: border-color 0.15s; }
 .sheet-card:hover { border-color: var(--coral); }
 .sheet-meta { display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 700; letter-spacing: 0.06em; color: var(--muted); }

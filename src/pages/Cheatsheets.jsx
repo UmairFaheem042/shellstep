@@ -1,14 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowRight, Check, Copy, Folder, Search, X } from 'lucide-react'
+import { Check, Copy, Folder, Search, X } from 'lucide-react'
 import { modules } from '../data/course'
 import { cheatsheets } from '../data/cheatsheets'
-
-const across = [
-  { title: 'Commands by task', text: 'Find the command for what you want to do.' },
-  { title: 'Which one do I pick?', text: 'hard link or symlink, less or cat, kill or kill -9.' },
-  { title: 'Permissions', text: 'rwx, octal numbers and common chmod values.' },
-  { title: 'Cron and signals', text: 'Schedule syntax and the signals worth knowing.' },
-]
 
 // Clipboard API where the browser allows it (HTTPS or localhost), else the old textarea trick.
 async function copyText(text) {
@@ -150,25 +143,6 @@ export default function Cheatsheets() {
         <div className="sheet-empty">
           No command matches "{query.trim()}". Try a shorter word, such as the command name.
         </div>
-      )}
-
-      {!searching && (
-        <>
-          <h3 className="section-label">ACROSS THE COURSE</h3>
-          <div className="card-grid">
-            {across.map((c) => (
-              <div className="sheet-card" key={c.title}>
-                <div className="sheet-meta">ACROSS THE COURSE</div>
-                <h3>{c.title}</h3>
-                <p>{c.text}</p>
-                <div className="sheet-foot">
-                  <span />
-                  <ArrowRight size={14} />
-                </div>
-              </div>
-            ))}
-          </div>
-        </>
       )}
     </main>
   )
