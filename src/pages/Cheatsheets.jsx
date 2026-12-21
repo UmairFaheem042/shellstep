@@ -28,7 +28,9 @@ export default function Cheatsheets() {
             <h3>{m.title}</h3>
             <p>{m.blurb}</p>
             <div className="sheet-foot">
-              <span>{m.lessons.length} lessons</span>
+              <span>
+                {m.lessons.length} {m.lessons.length === 1 ? 'lesson' : 'lessons'}
+              </span>
               <ArrowRight size={14} />
             </div>
           </div>

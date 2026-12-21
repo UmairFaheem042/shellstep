@@ -1,10 +1,7 @@
-import { useCallback, useEffect, useMemo, useReducer, useState } from 'react'
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import {
-  ArrowLeft, ArrowRight, Check, Clock, Eye, Layers, ListChecks,
-  Pause, Play, RotateCcw, Sparkles, Terminal as TerminalIcon,
-} from 'lucide-react'
-import { getModuleOf, nextLesson } from '../data/course'
+import { ArrowRight, Pause, Play, RotateCcw } from 'lucide-react'
+import { nextLesson } from '../data/course'
 import { createShell, simulate } from '../engine/shell'
 import { toDisplay } from '../engine/fs'
 import { buildPlan, captionFor, deriveView, isErrorOutput, progressFrac, recapChips } from '../engine/explain'
@@ -20,23 +17,32 @@ const SPEED_BASE = 0.5 // the "1x" button runs at half the raw timeline speed
 
 function Notes({ lessonId }) {
   const [text, setText] = useLocalStorage(`shellstep:notes:${lessonId}`, '')
+  const [open, setOpen] = useState(text.length > 0)
+  if (!open) {
+    return (
+      <button className="btn btn-block" onClick={() => setOpen(true)}>
+        + Add a note
+      </button>
+    )
+  }
   return (
     <textarea
       className="notes"
       value={text}
       onChange={(e) => setText(e.target.value)}
       placeholder="Your notes for this lesson…"
+      aria-label="Your notes for this lesson"
+      autoFocus={text.length === 0}
     />
   )
 }
 
-export default function LessonView({ lesson, progress, setProgress }) {
+export default function LessonView({ lesson, setProgress }) {
   const navigate = useNavigate()
   const total = lesson.steps.length
   const hasSteps = total > 0
   const [step, setStep] = useState(0)
   const [running, setRunning] = useState(true) // is the animation moving?
-  const [auto, setAuto] = useState(false) // keep going to the next step when one finishes?
   const [mode, setMode] = useState('watch') // 'watch' | 'try'
   const [speedRaw, setSpeed] = useLocalStorage('shellstep:speed', 1)
   const speedSel = SPEEDS.includes(speedRaw) ? speedRaw : 1
@@ -46,11 +52,10 @@ export default function LessonView({ lesson, progress, setProgress }) {
   const [shell, setShell] = useState(() => createShell())
   const [sandboxKey, setSandboxKey] = useState(0)
   const [, force] = useReducer((x) => x + 1, 0)
+  const railRef = useRef(null)
 
   const atEnd = step >= total - 1
   const next = nextLesson(lesson.id)
-  const mod = getModuleOf(lesson.id)
-  const lessonNo = mod.lessons.findIndex((l) => l.id === lesson.id) + 1
   const suggestions = lesson.suggestions ?? ['pwd', 'ls', 'help']
   const current = lesson.steps[step]
 
@@ -67,12 +72,10 @@ export default function LessonView({ lesson, progress, setProgress }) {
     setStep(0)
     setNonce((n) => n + 1)
     setRunning(true)
-    setAuto(false)
   }, [])
   const switchMode = (m) => {
     setMode(m)
     setRunning(false) // leaving or entering Try it always pauses Watch
-    setAuto(false)
   }
   const resetSandbox = () => {
     setShell(createShell())
@@ -99,21 +102,18 @@ export default function LessonView({ lesson, progress, setProgress }) {
   const animDone = !hasSteps || plan[idx].kind === 'done'
 
   // the button shows Pause only while something is actually moving
-  const isActive = running && (!animDone || auto)
+  const isActive = running && !animDone
 
+  // Play runs the current step and then stops. Moving on is always up to you (Next, the step
+  // numbers or the arrow keys). Pressing Play on a finished step plays it again.
   const togglePlay = useCallback(() => {
     if (isActive) {
       setRunning(false)
-      setAuto(false)
       return
     }
-    if (atEnd && animDone) {
-      setStep(0)
-      setNonce((n) => n + 1)
-    }
+    if (animDone) setNonce((n) => n + 1)
     setRunning(true)
-    setAuto(true)
-  }, [isActive, atEnd, animDone])
+  }, [isActive, animDone])
 
   // advance the timeline, but only while running in Watch mode
   useEffect(() => {
@@ -123,16 +123,10 @@ export default function LessonView({ lesson, progress, setProgress }) {
     return () => clearTimeout(t)
   }, [hasSteps, mode, running, plan, idx, animId, speed])
 
-  // auto-advance to the next step once the animation has finished
+  // keep the current step number in view when the rail scrolls (a long lesson, or the bottom bar on a narrow screen)
   useEffect(() => {
-    if (!auto || !running || mode !== 'watch' || !animDone) return
-    if (atEnd) {
-      setAuto(false)
-      return
-    }
-    const t = setTimeout(goNext, 1300 / speed)
-    return () => clearTimeout(t)
-  }, [auto, running, mode, animDone, atEnd, goNext, speed])
+    railRef.current?.querySelector('.active')?.scrollIntoView({ block: 'nearest', inline: 'center' })
+  }, [step])
 
   // remember the furthest step reached
   useEffect(() => {
@@ -192,10 +186,12 @@ export default function LessonView({ lesson, progress, setProgress }) {
     return out
   }, [lesson.steps, step, animDone])
 
-  // progress bar between the step circles
-  const frac = hasSteps ? progressFrac(plan, idx) : 0
-  const barP = total > 1 ? Math.min(1, (step + frac) / (total - 1)) : 1
-  const barMs = hasSteps && plan[idx].kind !== 'done' ? plan[idx].ms / speed : 300
+  // Progress of the current step. Every phase of the plan fills the bar from where the last one
+  // ended. A paused phase starts again from its beginning when you press Play (the timer does too).
+  const barFrom = hasSteps && idx > 0 ? progressFrac(plan, idx - 1) : 0
+  const barTo = hasSteps ? progressFrac(plan, idx) : 0
+  const barMoving = hasSteps && running && !animDone
+  const barNow = animDone ? 1 : barFrom
 
   const onPrimary = () => {
     if (!atEnd) goNext()
@@ -207,85 +203,170 @@ export default function LessonView({ lesson, progress, setProgress }) {
       ? `Next lesson: ${next.title}`
       : 'Finished'
 
+  const cycleSpeed = () => setSpeed(SPEEDS[(SPEEDS.indexOf(speedSel) + 1) % SPEEDS.length])
+  const eyebrow = `${lesson.title} · ${lesson.time} · ${lesson.level}`
+
   return (
     <>
-      <section className="center-col">
-        <div>
-          <div className="crumb">
-            {mod.num}. {mod.title} / Lesson {lessonNo} of {mod.lessons.length}
-          </div>
-          <div className="lesson-head">
-            <h1>{lesson.title}</h1>
-            <div className="badges">
-              <span className="badge green"><Clock size={13} /> {lesson.time}</span>
-              <span className="badge blue"><Layers size={13} /> {lesson.level}</span>
-              {hasSteps && <span className="badge purple"><ListChecks size={13} /> {total} steps</span>}
-            </div>
-          </div>
-          <p className="lesson-summary">{lesson.summary}</p>
-        </div>
+      {/* ---- left: step numbers ---- */}
+      <nav className="rail" aria-label="Steps" ref={railRef}>
+        {lesson.steps.map((s, i) => (
+          <button
+            key={i}
+            className={'rail-btn' + (i === step ? ' active' : '') + (i < step ? ' done' : '')}
+            title={s.label}
+            aria-label={`Step ${i + 1}: ${s.label}`}
+            aria-current={i === step ? 'step' : undefined}
+            onClick={() => {
+              setStep(i)
+              setNonce((n) => n + 1)
+              setRunning(true)
+            }}
+          >
+            {i + 1}
+          </button>
+        ))}
+      </nav>
 
-        <div className="stage-card">
+      {/* ---- middle: the current step in words ---- */}
+      <section className="step-col">
+        {/* the words grow to fill the column, so the buttons below sit at the bottom of the screen */}
+        <div className="step-main">
+          <div className="eyebrow">{eyebrow}</div>
           {hasSteps ? (
             <>
-              <div className="stage-top">
-                <div className="stats">
-                  {mode === 'watch' ? (
-                    lesson.statLabels.map((label) => (
-                      <div className="stat" key={label}>
-                        <div className="stat-label">{label}</div>
-                        <div className="stat-value">{stats[label] ?? '?'}</div>
-                      </div>
-                    ))
-                  ) : (
-                    <>
-                      <div className="stat">
-                        <div className="stat-label">CURRENT DIR</div>
-                        <div className="stat-value">{shell.cwd}</div>
-                      </div>
-                      <div className="stat">
-                        <div className="stat-label">COMMANDS RUN</div>
-                        <div className="stat-value">{shell.count}</div>
-                      </div>
-                    </>
-                  )}
+              <h1 className="step-title">{current.title}</h1>
+              <div className="step-body">
+                {current.body.map((p, i) => (
+                  <p key={i}>{p}</p>
+                ))}
+              </div>
+              {current.keyIdea && (
+                <div className="keyidea">
+                  <div className="keyidea-label">Key idea</div>
+                  <p>{current.keyIdea}</p>
                 </div>
+              )}
+            </>
+          ) : (
+            <>
+              <h1 className="step-title">{lesson.title}</h1>
+              <div className="step-body">
+                <p>{lesson.summary}</p>
+              </div>
+            </>
+          )}
+        </div>
 
-                <div className="stage-actions">
-                  <div className="seg">
-                    <button className={mode === 'watch' ? 'on' : ''} onClick={() => switchMode('watch')}>
-                      <Eye size={14} /> Watch
-                    </button>
-                    <button className={mode === 'try' ? 'on' : ''} onClick={() => switchMode('try')}>
-                      <TerminalIcon size={14} /> Try it
-                    </button>
-                  </div>
+        <div className="step-foot">
+          {hasSteps && (
+            <div className="step-actions">
+              <button className="btn" onClick={goBack} disabled={step === 0}>
+                Back
+              </button>
+              <button className="btn btn-primary" onClick={onPrimary} disabled={atEnd && !next}>
+                <span>{primaryLabel}</span> <ArrowRight size={16} />
+              </button>
+            </div>
+          )}
+          <Notes lessonId={lesson.id} />
+          {hasSteps && mode === 'watch' && <div className="shortcuts">← → step · R replay · Space play/pause</div>}
+        </div>
+      </section>
+
+      {/* ---- right: terminal, what is behind it, filesystem ---- */}
+      <section className="stage-col">
+        {hasSteps ? (
+          <>
+            <div className="card term-card">
+              <div className="term-head">
+                <div className="term-title">
+                  {mode === 'watch' ? `${promptUser}@linux: watching` : `${shell.user}@linux: your turn`}
+                </div>
+                <div className="term-actions">
+                  <button
+                    className="btn"
+                    onClick={() => switchMode(mode === 'watch' ? 'try' : 'watch')}
+                    title={mode === 'watch' ? 'Type commands yourself' : 'Go back to the guided steps'}
+                  >
+                    {mode === 'watch' ? 'Try it myself' : 'Watch again'}
+                  </button>
                   {mode === 'watch' ? (
                     <>
-                      <div className="seg seg-sm" title="Playback speed">
-                        {SPEEDS.map((s) => (
-                          <button key={s} className={speedSel === s ? 'on' : ''} onClick={() => setSpeed(s)}>
-                            {s}x
-                          </button>
-                        ))}
-                      </div>
-                      <button className="btn btn-sm" onClick={replay}>
-                        <RotateCcw size={14} /> Replay
+                      <button className="btn btn-speed" onClick={cycleSpeed} title="Playback speed">
+                        {speedSel}x
                       </button>
-                      <button className="btn btn-sm btn-primary" onClick={togglePlay}>
-                        {isActive ? <Pause size={14} /> : <Play size={14} />} {isActive ? 'Pause' : 'Play'}
+                      <button className="btn btn-primary" onClick={togglePlay}>
+                        {isActive ? <Pause size={16} fill="currentColor" /> : <Play size={16} fill="currentColor" />}
+                        {isActive ? 'Pause' : 'Play'}
                       </button>
                     </>
                   ) : (
-                    <button className="btn btn-sm" onClick={resetSandbox}>
-                      <RotateCcw size={14} /> Reset
+                    <button className="btn btn-primary" onClick={resetSandbox}>
+                      <RotateCcw size={16} /> Reset
                     </button>
                   )}
                 </div>
               </div>
 
               {mode === 'watch' && (
-                <div className="stage-flow">
+                <div
+                  className="sim-bar"
+                  role="progressbar"
+                  aria-label="Progress of this step's simulation"
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-valuenow={Math.round(barNow * 100)}
+                >
+                  <i
+                    key={`${animId}:${idx}:${barMoving}`}
+                    className={barMoving ? 'go' : undefined}
+                    style={{
+                      '--from': barNow,
+                      '--to': barTo,
+                      '--dur': `${plan[idx].ms / speed}ms`,
+                    }}
+                  />
+                </div>
+              )}
+
+              {mode === 'watch' ? (
+                <Terminal
+                  lines={visibleLines}
+                  cwd={promptCwd}
+                  user={promptUser}
+                  activeStep={step}
+                  busy={busy}
+                  ghost={current.ghost}
+                />
+              ) : (
+                <TryTerminal key={sandboxKey} shell={shell} suggestions={suggestions} onRun={force} />
+              )}
+
+              <div className="term-stats">
+                {mode === 'watch' ? (
+                  lesson.statLabels.map((label) => (
+                    <span key={label}>
+                      {label.toLowerCase()}: <b>{stats[label] ?? '?'}</b>
+                    </span>
+                  ))
+                ) : (
+                  <>
+                    <span>
+                      dir: <b>{shell.cwd}</b>
+                    </span>
+                    <span>
+                      commands run: <b>{shell.count}</b>
+                    </span>
+                  </>
+                )}
+              </div>
+            </div>
+
+            <div className={'stage-bottom' + (mode === 'watch' ? '' : ' solo')}>
+              {mode === 'watch' && (
+                <div className="card panel-card">
+                  <div className="panel-title">What&rsquo;s behind the prompt</div>
                   {kind === 'problem' ? (
                     <ProblemScene lessonId={lesson.id} speed={speed} paused={!running} />
                   ) : (
@@ -301,97 +382,19 @@ export default function LessonView({ lesson, progress, setProgress }) {
                   )}
                 </div>
               )}
-
-              <div className="stage-body">
-                <FileTree
-                  root={mode === 'watch' ? treeSim.fs : shell.fs}
-                  cwd={mode === 'watch' ? treeCwd : shell.cwd}
-                />
-                {mode === 'watch' ? (
-                  <Terminal lines={visibleLines} cwd={promptCwd} user={promptUser} activeStep={step} busy={busy} />
-                ) : (
-                  <TryTerminal key={sandboxKey} shell={shell} suggestions={suggestions} onRun={force} />
-                )}
-              </div>
-            </>
-          ) : (
-            <div className="coming-soon">
-              <h2>This lesson is coming soon</h2>
-              <p>The lessons are being built one at a time. Take notes on the right in the meantime.</p>
+              <FileTree
+                root={mode === 'watch' ? treeSim.fs : shell.fs}
+                cwd={mode === 'watch' ? treeCwd : shell.cwd}
+              />
             </div>
-          )}
-        </div>
-
-        {hasSteps && (
-          <div className="steps-card">
-            <div className="steps-top">
-              <span>IN THIS LESSON</span>
-              <span>Step {step + 1} of {total}</span>
-            </div>
-            <div className="stepper">
-              <div className="stepper-track" style={{ left: `${50 / total}%`, right: `${50 / total}%` }}>
-                <div
-                  className="stepper-fill"
-                  style={{ width: `${barP * 100}%`, transitionDuration: `${barMs}ms` }}
-                />
-              </div>
-              {lesson.steps.map((s, i) => (
-                <button
-                  key={i}
-                  className={'step-dot' + (i === step ? ' active' : '') + (i < step ? ' done' : '')}
-                  onClick={() => {
-                    setStep(i)
-                    setNonce((n) => n + 1)
-                    setRunning(true)
-                  }}
-                >
-                  <span className="step-circle">{i < step ? <Check size={14} /> : i + 1}</span>
-                  <span className="step-label">{s.label}</span>
-                </button>
-              ))}
-            </div>
+          </>
+        ) : (
+          <div className="card panel-card coming-soon">
+            <h2>This lesson is coming soon</h2>
+            <p>The lessons are being built one at a time. You can still jot down a note on the left.</p>
           </div>
         )}
       </section>
-
-      <aside className="right-col">
-        {hasSteps && (
-          <div className="panel step-panel">
-            <div className="panel-top">
-              <span>STEP {step + 1} / {total}</span>
-              <span className={'tag tag-' + current.badge.toLowerCase()}>{current.badge}</span>
-            </div>
-            <h2>{current.title}</h2>
-            {current.body.map((p, i) => (
-              <p key={i}>{p}</p>
-            ))}
-            {current.keyIdea && (
-              <div className="keyidea">
-                <Sparkles size={18} />
-                <div>
-                  <div className="keyidea-label">KEY IDEA</div>
-                  <p>{current.keyIdea}</p>
-                </div>
-              </div>
-            )}
-            <div className="spacer" />
-            <div className="btn-row">
-              <button className="btn" onClick={goBack} disabled={step === 0}>
-                <ArrowLeft size={14} /> Back
-              </button>
-              <button className="btn btn-primary" onClick={onPrimary} disabled={atEnd && !next}>
-                {primaryLabel} <ArrowRight size={14} />
-              </button>
-            </div>
-            <div className="shortcuts">← → step · R replay · Space play/pause</div>
-          </div>
-        )}
-
-        <div className="panel notes-panel">
-          <h3>NOTES</h3>
-          <Notes lessonId={lesson.id} />
-        </div>
-      </aside>
     </>
   )
 }

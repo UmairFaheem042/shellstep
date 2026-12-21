@@ -1,56 +1,71 @@
-import { Archive, ChevronDown, ChevronRight, File, Folder, FolderOpen, Link2 } from 'lucide-react'
+import { useEffect, useRef } from 'react'
+import { ChevronRight } from 'lucide-react'
 import { cmpName, getNode, linkAbs } from '../engine/fs'
 
 // does this folder contain something created during the session?
 const hasFresh = (node) =>
   node.type === 'dir' && Object.values(node.children).some((c) => c.born || hasFresh(c))
 
-const ARCH = /\.(tar|tgz|gz|zip|bz2|xz)$/i
-
-function Branch({ root, node, path, cwd, depth }) {
+// One column per folder on the way from / to the current directory.
+// The names on the path are highlighted; the last column is what is in the current directory.
+function Column({ root, dirPath, node, picked }) {
   const names = Object.keys(node.children).sort(cmpName)
-  return names.map((name) => {
-    const child = node.children[name]
-    const childPath = path === '/' ? '/' + name : path + '/' + name
-    const isDir = child.type === 'dir'
-    const isLink = child.type === 'link'
-    const open = isDir && (cwd === childPath || cwd.startsWith(childPath + '/') || hasFresh(child))
-    const here = cwd === childPath
-    const broken = isLink && !getNode(root, linkAbs(path, child))
-    const Icon = isDir ? (open ? FolderOpen : Folder) : isLink ? Link2 : ARCH.test(name) ? Archive : File
-    return (
-      <div key={childPath}>
-        <div
-          className={
-            'tree-row' + (here ? ' here' : '') + (name.startsWith('.') ? ' dim' : '') + (broken ? ' broken' : '')
-          }
-          style={{ paddingLeft: 8 + depth * 16 }}
-        >
-          {isDir ? open ? <ChevronDown size={12} /> : <ChevronRight size={12} /> : <span className="tree-gap" />}
-          <Icon size={14} />
-          <span>{name}</span>
-          {isLink && <span className="tree-target">→ {child.target}</span>}
-          {isDir && !open && <span className="tree-count">({Object.keys(child.children).length})</span>}
-          {!isDir && (child.nlink ?? 1) > 1 && <span className="tree-count">×{child.nlink} names</span>}
-          {child.born && <span className="new-tag">new</span>}
-          {here && <span className="here-tag">you are here</span>}
-        </div>
-        {open && <Branch root={root} node={child} path={childPath} cwd={cwd} depth={depth + 1} />}
-      </div>
-    )
-  })
+  return (
+    <div className="fs-col">
+      {names.length === 0 && <div className="fs-empty">(empty)</div>}
+      {names.map((name) => {
+        const child = node.children[name]
+        const isDir = child.type === 'dir'
+        const isLink = child.type === 'link'
+        const broken = isLink && !getNode(root, linkAbs(dirPath, child))
+        const on = name === picked
+        return (
+          <div
+            key={name}
+            className={
+              'fs-row' + (on ? ' on' : '') + (name.startsWith('.') ? ' dim' : '') + (broken ? ' broken' : '')
+            }
+          >
+            <span>{name}</span>
+            {isLink && <span className="fs-target">→ {child.target}</span>}
+            {!isDir && (child.nlink ?? 1) > 1 && <span className="fs-meta">×{child.nlink} names</span>}
+            {child.born && <span className="new-tag">new</span>}
+            {!child.born && isDir && !on && hasFresh(child) && <span className="new-tag">new inside</span>}
+            {isDir && <ChevronRight size={13} className="fs-arrow" />}
+          </div>
+        )
+      })}
+    </div>
+  )
 }
 
 export default function FileTree({ root, cwd }) {
+  const ref = useRef(null)
+  const parts = cwd.split('/').filter(Boolean)
+
+  useEffect(() => {
+    if (ref.current) ref.current.scrollLeft = ref.current.scrollWidth
+  }, [cwd])
+
+  const cols = []
+  let path = ''
+  for (let i = 0; i <= parts.length; i++) {
+    const node = getNode(root, path || '/')
+    if (!node || node.type !== 'dir') break
+    cols.push(<Column key={path || '/'} root={root} dirPath={path || '/'} node={node} picked={parts[i]} />)
+    path += '/' + (parts[i] ?? '')
+  }
+
   return (
-    <div className="tree-card">
-      <div className="tree-title">FILESYSTEM</div>
-      <div className={'tree-row' + (cwd === '/' ? ' here' : '')}>
-        <FolderOpen size={14} />
-        <span>/</span>
-        {cwd === '/' && <span className="here-tag">you are here</span>}
+    <div className="card panel-card">
+      <div className="panel-title">
+        Filesystem <small>{cwd}</small>
       </div>
-      <Branch root={root} node={root} path="/" cwd={cwd} depth={1} />
+      <div className="fs-wrap">
+        <div className="fs-cols" ref={ref}>
+          {cols}
+        </div>
+      </div>
     </div>
   )
 }

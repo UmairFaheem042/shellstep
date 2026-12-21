@@ -18,6 +18,7 @@ export default {
         'Most of the internet runs on Linux, so a few basic ideas pay off almost everywhere.',
       ],
       keyIdea: 'Linux is the kernel. A distribution adds tools and defaults. The shell is how you talk to it.',
+      ghost: { host: '???', note: 'Which system is this?' },
       terminal: [],
     },
     {

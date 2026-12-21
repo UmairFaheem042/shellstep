@@ -59,22 +59,16 @@ const EDGES = [['/', 'home'], ['/', 'etc'], ['/', 'var'], ['home', 'dev'], ['etc
 
 function SystemScene() {
   return (
-    <>
-      <div className="sys-stack">
-        {['Shell', 'Distribution', 'Kernel', 'Hardware'].map((n, i) => (
-          <div className="sys-box" key={n} style={{ animationDelay: `${i * 0.4}s` }}>
-            <b>{n}</b>
-            <span className="q">?</span>
-          </div>
-        ))}
-      </div>
-      <div className="sys-term">
-        <div>
-          dev@???:~$ <span className="cursor" />
+    <div className="layers">
+      Hardware
+      <div className="layers layers-kernel">
+        Kernel
+        <div className="layers layers-dist">
+          Distribution
+          <div className="layers layers-shell">Shell</div>
         </div>
-        <div className="sys-think">Which system is this?</div>
       </div>
-    </>
+    </div>
   )
 }
 
@@ -506,26 +500,28 @@ export default function ProblemScene({ lessonId, speed, paused }) {
   const scene = SCENES[lessonId] ?? 'question'
   return (
     <div className={'scene' + (paused ? ' paused' : '')} style={{ '--speed': speed }}>
-      {scene === 'system' && <SystemScene />}
-      {scene === 'lost' && <LostScene />}
-      {scene === 'hidden' && <HiddenScene />}
-      {scene === 'reading' && <ReadingScene />}
-      {scene === 'messy' && <MessyScene />}
-      {scene === 'links' && <LinksScene />}
-      {scene === 'parcel' && <ParcelScene />}
-      {scene === 'haystack' && <HaystackScene />}
-      {scene === 'editor' && <EditorScene />}
-      {scene === 'pipeline' && <PipelineScene />}
-      {scene === 'locks' && <LocksScene />}
-      {scene === 'tasks' && <TasksScene />}
-      {scene === 'services' && <ServicesScene />}
-      {scene === 'gauges' && <GaugesScene />}
-      {scene === 'clock' && <ClockScene />}
-      {scene === 'packages' && <PackagesScene />}
-      {scene === 'drives' && <DrivesScene />}
-      {scene === 'dotfile' && <DotfileScene />}
-      {scene === 'network' && <NetworkScene />}
-      {scene === 'question' && <div className="q-big">?</div>}
+      <div className="scene-art">
+        {scene === 'system' && <SystemScene />}
+        {scene === 'lost' && <LostScene />}
+        {scene === 'hidden' && <HiddenScene />}
+        {scene === 'reading' && <ReadingScene />}
+        {scene === 'messy' && <MessyScene />}
+        {scene === 'links' && <LinksScene />}
+        {scene === 'parcel' && <ParcelScene />}
+        {scene === 'haystack' && <HaystackScene />}
+        {scene === 'editor' && <EditorScene />}
+        {scene === 'pipeline' && <PipelineScene />}
+        {scene === 'locks' && <LocksScene />}
+        {scene === 'tasks' && <TasksScene />}
+        {scene === 'services' && <ServicesScene />}
+        {scene === 'gauges' && <GaugesScene />}
+        {scene === 'clock' && <ClockScene />}
+        {scene === 'packages' && <PackagesScene />}
+        {scene === 'drives' && <DrivesScene />}
+        {scene === 'dotfile' && <DotfileScene />}
+        {scene === 'network' && <NetworkScene />}
+        {scene === 'question' && <div className="q-big">?</div>}
+      </div>
       <div className="scene-cap">{CAPTIONS[scene]}</div>
     </div>
   )

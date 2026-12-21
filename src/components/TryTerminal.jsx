@@ -65,53 +65,48 @@ export default function TryTerminal({ shell, suggestions, onRun }) {
 
   return (
     <div className="terminal" onClick={() => inputRef.current?.focus()}>
-      <div className="terminal-bar">
-        <span className="dot r" />
-        <span className="dot y" />
-        <span className="dot g" />
-        <span className="terminal-title">{shell.user}@linux: your turn</span>
-      </div>
+      <div className="terminal-fill">
+        <div className="chips">
+          {suggestions.map((s) => (
+            <button
+              key={s}
+              className="chip"
+              onClick={(e) => {
+                e.stopPropagation()
+                run(s)
+                inputRef.current?.focus()
+              }}
+            >
+              {s}
+            </button>
+          ))}
+        </div>
 
-      <div className="chips">
-        {suggestions.map((s) => (
-          <button
-            key={s}
-            className="chip"
-            onClick={(e) => {
-              e.stopPropagation()
-              run(s)
-              inputRef.current?.focus()
-            }}
-          >
-            {s}
-          </button>
-        ))}
-      </div>
-
-      <div className="terminal-body" ref={bodyRef}>
-        {entries.map((en, i) => (
-          <div key={i} className="term-block">
-            <div>
-              <Prompt cwd={en.cwd} user={en.user} /> <span className="cmd">{en.cmd}</span>
+        <div className="terminal-body" ref={bodyRef}>
+          {entries.map((en, i) => (
+            <div key={i} className="term-block">
+              <div>
+                <Prompt cwd={en.cwd} user={en.user} /> <span className="cmd">{en.cmd}</span>
+              </div>
+              {en.out.map((o, j) => (
+                <Out key={j} line={o} />
+              ))}
             </div>
-            {en.out.map((o, j) => (
-              <Out key={j} line={o} />
-            ))}
+          ))}
+          <div className="input-line">
+            <Prompt cwd={toDisplay(shell.cwd, shell.home)} user={shell.user} />
+            <input
+              ref={inputRef}
+              className="term-input"
+              value={input}
+              onChange={(e) => setInput(e.target.value)}
+              onKeyDown={onKeyDown}
+              spellCheck={false}
+              autoComplete="off"
+              autoCapitalize="off"
+              aria-label="Terminal input"
+            />
           </div>
-        ))}
-        <div className="input-line">
-          <Prompt cwd={toDisplay(shell.cwd, shell.home)} user={shell.user} />
-          <input
-            ref={inputRef}
-            className="term-input"
-            value={input}
-            onChange={(e) => setInput(e.target.value)}
-            onKeyDown={onKeyDown}
-            spellCheck={false}
-            autoComplete="off"
-            autoCapitalize="off"
-            aria-label="Terminal input"
-          />
         </div>
       </div>
     </div>

@@ -1,9 +1,9 @@
 // Shared bits for the two terminals
 
-export function Prompt({ cwd, user = 'dev' }) {
+export function Prompt({ cwd, user = 'dev', host = 'linux' }) {
   return (
     <span className="prompt">
-      {user}@linux:<b>{cwd}</b>
+      {user}@{host}:<b>{cwd}</b>
       {user === 'root' ? '#' : '$'}
     </span>
   )
