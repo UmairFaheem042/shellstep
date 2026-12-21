@@ -11,6 +11,7 @@ import { createProcState, freeJobId, parseSleep, procCommands, procDocs, startJo
 import { createServiceState, serviceProcessExited, svcCommands, svcDocs } from './svcops'
 import { monCommands, monDocs } from './monops'
 import { createSchedState, schedCommands, schedDocs } from './schedops'
+import { createNetState, netCommands, netDocs } from './netops'
 import {
   ASSIGN_RE, SHELL_BUILTINS, aliasText, commandVisible, createSetupState, envMap, findOnPath, packageBinary, setVar, setupCommands, setupDocs, splitAssignment, withTempVars,
 } from './setupops'
@@ -84,6 +85,7 @@ const docs = {
   ...monDocs,
   ...schedDocs,
   ...setupDocs,
+  ...netDocs,
 }
 
 function helpText(name) {
@@ -545,6 +547,7 @@ const commands = {
   ...monCommands,
   ...schedCommands,
   ...setupCommands,
+  ...netCommands,
 
   help: () => ({
     out: [
@@ -562,6 +565,7 @@ const commands = {
       '  crontab at atq atrm',
       '  apt apt-get dpkg dnf mount umount lsblk',
       '  export unset env printenv alias unalias source type command exec bash sh tee',
+      '  ip ping ss curl ssh dig',
       '',
       'Redirect output into a file with > (replace) or >> (append).',
       'Redirect a file in as input with <, and errors out with 2> or 2>>.',
@@ -573,7 +577,7 @@ const commands = {
 
 /* ---------- output redirection ---------- */
 
-const ERROR_RE = /^(bash|ls|cat|tree|uname|cd|head|tail|wc|sort|cp|mv|rm|mkdir|rmdir|touch|ln|tar|gzip|gunzip|zip|unzip|stat|file|readlink|less|man|sudo|grep|find|locate|which|whereis|nano|vim|uniq|cut|tr|sed|awk|diff|chmod|chown|umask|su|passwd|useradd|id|top|sleep|systemctl|journalctl|df|du|free|uptime|vmstat|crontab|at|apt|apt-get|dpkg|dnf|mount|umount|lsblk|env|tee|exec|dpkg-query): |: (No such file or directory|Permission denied|Operation not permitted|Is a directory|Not a directory|File exists|Directory not empty|Interactive authentication required\.)$| is not in the sudoers file\.$|^Try '|^(Failed to |Job for |Unit \S+ could not be found|Unknown command verb|Too few arguments|error: (unsupported|process ID|user name))|^(no crontab for |Cannot find jobid |Garbled time$|errors in crontab file)|^"[^"]*":\d+: bad |^[EW]: |^(No match for argument: |Error: (This command|Unable to find|No matching|Need a|The operation)|Operation aborted\.)/
+const ERROR_RE = /^(bash|ls|cat|tree|uname|cd|head|tail|wc|sort|cp|mv|rm|mkdir|rmdir|touch|ln|tar|gzip|gunzip|zip|unzip|stat|file|readlink|less|man|sudo|grep|find|locate|which|whereis|nano|vim|uniq|cut|tr|sed|awk|diff|chmod|chown|umask|su|passwd|useradd|id|top|sleep|systemctl|journalctl|df|du|free|uptime|vmstat|crontab|at|apt|apt-get|dpkg|dnf|mount|umount|lsblk|env|tee|exec|dpkg-query|ip|ping|ss|curl|ssh|dig): |: (No such file or directory|Permission denied|Operation not permitted|Is a directory|Not a directory|File exists|Directory not empty|Interactive authentication required\.)$| is not in the sudoers file\.$|^Try '|^(Failed to |Job for |Unit \S+ could not be found|Unknown command verb|Too few arguments|error: (unsupported|process ID|user name))|^(no crontab for |Cannot find jobid |Garbled time$|errors in crontab file)|^"[^"]*":\d+: bad |^[EW]: |^(No match for argument: |Error: (This command|Unable to find|No matching|Need a|The operation)|Operation aborted\.|(Object|Option|Device) "|RTNETLINK answers: |Warning: Failed to |kex_exchange_identification: |Permission denied, please try again\.$)|: Permission denied \(\S+\)\.$/
 
 function resolveWriteTarget(sh, path) {
   const abs = resolve(sh.cwd, path)
@@ -794,6 +798,7 @@ export function createShell(fs = createFs()) {
     ...createServiceState(), // services, journal: see svcops.js
     ...createSchedState(), // crontabs, at jobs: see schedops.js
     ...createSetupState(), // variables, aliases, packages, mounts: see setupops.js
+    ...createNetState(), // hosts that ssh has already seen: see netops.js
     get home() {
       return findUser(sh, sh.user).home
     },

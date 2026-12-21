@@ -94,6 +94,12 @@ export const CMD_HINT = {
   bash: 'start a shell',
   sh: 'start a plain shell',
   tee: 'write the input to a file and the screen',
+  ip: 'show interfaces, addresses and routes',
+  ping: 'check that a host answers',
+  ss: 'list listening and connected sockets',
+  curl: 'fetch a URL',
+  ssh: 'log in to another machine',
+  dig: 'ask DNS about a name',
   '=': 'set a shell variable',
 }
 
@@ -162,11 +168,18 @@ const FLAG_HINT = {
   sh: { c: 'run this text as a command line' },
   tee: { a: 'append, do not overwrite' },
   at: { f: 'read the commands from a file', l: 'list the waiting jobs', d: 'delete a job', c: 'show what a job runs' },
+  ip: { br: 'brief: one line per interface', 4: 'IPv4 only', 6: 'IPv6 only' },
+  ping: { c: 'how many packets to send', q: 'quiet: only the summary', W: 'seconds to wait for a reply' },
+  ss: { t: 'TCP sockets', u: 'UDP sockets', l: 'listening sockets only', a: 'listening and connected', n: 'numbers, not names', p: 'which program owns it', 4: 'IPv4 only', 6: 'IPv6 only' },
+  curl: { s: 'silent: no progress meter', S: 'still show errors', I: 'headers only', i: 'include the headers', L: 'follow redirects', v: 'verbose: show the request too', f: 'fail on HTTP errors', o: 'save to this file', O: 'save under the remote name', w: 'print this text afterwards' },
+  ssh: { p: 'which port', l: 'log in as this user', V: 'show the version' },
+  dig: { x: 'reverse lookup: address to name' },
 }
 
 const LONG_HINT = {
   '--now': 'also start or stop it right now',
   '--no-pager': 'print it all, without a pager',
+  '-br': 'brief: one line per interface',
 }
 
 const SIGNAL_HINT = {
@@ -263,6 +276,12 @@ const KERNEL_TEXT = {
   bash: 'the shell starts another shell program, which sees only the exported variables',
   sh: 'the shell starts another shell program, which sees only the exported variables',
   tee: 'asks the kernel to open the file and write what came in on the pipe',
+  ip: 'asks the kernel for its network interfaces, addresses and routing table',
+  ping: 'asks the kernel to send an ICMP packet over the network and wait for the reply',
+  ss: 'asks the kernel for its table of open network sockets',
+  curl: 'asks the kernel to open a network connection to the server and send the request',
+  ssh: 'asks the kernel to open a network connection to the ssh server on the other machine',
+  dig: 'asks the kernel to send a DNS question over the network and wait for the answer',
 }
 
 const FS_TEXT = {
@@ -325,6 +344,12 @@ const FS_TEXT = {
   env: 'nothing on disk: the environment lives in memory',
   printenv: 'nothing on disk: the environment lives in memory',
   tee: 'the file on disk is written, and the text is also printed',
+  ip: 'nothing on disk: the answer comes from the kernel\u2019s live network tables',
+  ping: 'nothing on disk: the answer comes back over the network',
+  ss: 'nothing on disk: the answer comes from the kernel\u2019s live socket table',
+  curl: 'the answer comes back over the network (with -o it is written to a file)',
+  ssh: 'the answer comes back over the network',
+  dig: 'the answer comes back over the network',
   whoami: 'the user name is looked up from the user id',
   id: 'the ids are looked up in the account files',
   chmod: 'the permission bits stored in the inode change: the data does not',
@@ -372,6 +397,10 @@ function parseSegment(toks) {
     if (cmd === 'lsblk' && t === '-o') return true
     if ((cmd === 'bash' || cmd === 'sh') && t === '-c') return true
     if (cmd === 'at' && t === '-f') return true
+    if (cmd === 'ping' && (t === '-c' || t === '-W')) return true
+    if (cmd === 'curl' && (t === '-o' || t === '-w')) return true
+    if (cmd === 'ssh' && (t === '-p' || t === '-l')) return true
+    if (cmd === 'dig' && t === '-x') return true
     if (cmd === 'ps' && (t === '-u' || t === '-p')) return true
     if (cmd === 'kill' && t === '-s') return true
     return false
@@ -463,6 +492,7 @@ export function reachFor(cmd, redirect = false) {
   if (['uname', 'whoami', 'id', 'hostname'].includes(cmd)) return 2
   if (['echo', 'help'].includes(cmd)) return 1
   if (cmd === 'tr') return 2
+  if (['ip', 'ping', 'ss', 'curl', 'ssh', 'dig'].includes(cmd)) return 2 // the kernel talks to the network: no file is read
   if (!CMD_HINT[cmd]) return 1
   return 3
 }
@@ -472,7 +502,7 @@ export function optionHint(cmd, opt) {
   if (cmd === 'kill') return SIGNAL_HINT[opt.slice(1).toUpperCase().replace(/^SIG/, '')] ?? FLAG_HINT.kill[opt.slice(1)] ?? 'a signal name or number'
   if (LONG_HINT[opt]) return LONG_HINT[opt]
   if (opt.startsWith('--')) return 'long option'
-  if (/^-\d+$/.test(opt)) return 'number of lines'
+  if (/^-\d+$/.test(opt) && !['ip', 'ss', 'ping', 'curl'].includes(cmd)) return 'number of lines' // -4 and -6 pick IPv4 or IPv6 there
   if (cmd === 'find') return FIND_PRED_HINT[opt] ?? 'changes behaviour'
   const map = FLAG_HINT[cmd] || {}
   const parts = opt.slice(1).split('').map((ch) => map[ch]).filter(Boolean)
@@ -501,6 +531,10 @@ export function argHint(cmd, arg, role = null, parts = null) {
     if (cmd === 'vmstat') return 'the unit: k, K, m or M'
     if (cmd === 'crontab') return 'whose crontab (root only)'
     if (cmd === 'at') return 'the file that holds the commands'
+    if (cmd === 'ping') return role === '-c' ? 'how many packets' : 'seconds to wait'
+    if (cmd === 'curl') return role === '-o' ? 'the file to save into' : 'text to print afterwards, e.g. %{http_code}'
+    if (cmd === 'ssh') return role === '-p' ? 'the port number' : 'the user to log in as'
+    if (cmd === 'dig') return 'the address to look up'
   }
   if (cmd === 'ps') return 'a = every user, u = show the owner, x = include programs with no terminal'
   if (cmd === 'df') return 'show only the disk that holds this path'
@@ -509,6 +543,11 @@ export function argHint(cmd, arg, role = null, parts = null) {
   if (cmd === 'crontab') return arg === '-' ? 'read the new crontab from the pipe' : 'a file that holds the new crontab'
   if (cmd === 'at') return 'when to run it, for example 17:30 or now + 2 hours'
   if (cmd === 'atrm') return 'the job number from atq'
+  if (cmd === 'ip') return parts && parts.args.indexOf(arg) === 0 ? 'what to show: addr, link, route or neigh' : 'a name or address to narrow it down'
+  if (cmd === 'ping') return 'the host to test: a name or an address'
+  if (cmd === 'curl') return 'the URL to fetch'
+  if (cmd === 'ssh') return parts && parts.args.indexOf(arg) === 0 ? 'who and where: user@host' : 'a command to run over there'
+  if (cmd === 'dig') return arg.startsWith('@') ? 'which DNS server to ask' : arg.startsWith('+') ? 'a dig switch' : /^(A|AAAA|MX|NS|TXT|CNAME|SOA|PTR)$/i.test(arg) ? 'the record type' : 'the name to look up'
   if (cmd === 'kill') return arg.startsWith('%') ? 'a job number (not a PID)' : 'the process ID to signal'
   if (cmd === 'sleep') return 'how long to wait, in seconds'
   if (cmd === 'jobs' || cmd === 'bg' || cmd === 'fg') return 'which job (%1 is job number 1)'
@@ -696,7 +735,7 @@ export function progressFrac(plan, idx) {
   return upto / total
 }
 
-const ERROR_LINE = /^(bash|ls|cat|tree|uname|cd|head|tail|wc|sort|cp|mv|rm|mkdir|rmdir|touch|ln|tar|gzip|gunzip|zip|unzip|stat|file|readlink|less|man|sudo|grep|find|locate|which|whereis|chmod|chown|umask|su|passwd|useradd|id|top|sleep|systemctl|journalctl|df|du|free|uptime|vmstat|crontab|at|apt|apt-get|dpkg|dnf|mount|umount|lsblk|env|tee|exec|dpkg-query): |: (No such file or directory|Permission denied|Operation not permitted|Is a directory|Not a directory|File exists|Directory not empty|Interactive authentication required\.)$| is not in the sudoers file\.$|^No manual entry|^\s*zip (error|warning)|^(Failed to |Job for |Unit \S+ could not be found|Unknown command verb|Too few arguments|error: (unsupported|process ID|user name))|^(no crontab for |Cannot find jobid |Garbled time$|errors in crontab file)|^"[^"]*":\d+: bad |^[EW]: |^(No match for argument: |Error: (This command|Unable to find|No matching|Need a|The operation)|Operation aborted\.)/
+const ERROR_LINE = /^(bash|ls|cat|tree|uname|cd|head|tail|wc|sort|cp|mv|rm|mkdir|rmdir|touch|ln|tar|gzip|gunzip|zip|unzip|stat|file|readlink|less|man|sudo|grep|find|locate|which|whereis|chmod|chown|umask|su|passwd|useradd|id|top|sleep|systemctl|journalctl|df|du|free|uptime|vmstat|crontab|at|apt|apt-get|dpkg|dnf|mount|umount|lsblk|env|tee|exec|dpkg-query|ip|ping|ss|curl|ssh|dig): |: (No such file or directory|Permission denied|Operation not permitted|Is a directory|Not a directory|File exists|Directory not empty|Interactive authentication required\.)$| is not in the sudoers file\.$|^No manual entry|^\s*zip (error|warning)|^(Failed to |Job for |Unit \S+ could not be found|Unknown command verb|Too few arguments|error: (unsupported|process ID|user name))|^(no crontab for |Cannot find jobid |Garbled time$|errors in crontab file)|^"[^"]*":\d+: bad |^[EW]: |^(No match for argument: |Error: (This command|Unable to find|No matching|Need a|The operation)|Operation aborted\.|(Object|Option|Device) "|RTNETLINK answers: |Warning: Failed to |kex_exchange_identification: |Permission denied, please try again\.$)|: Permission denied \(\S+\)\.$/
 export const isErrorLine = (line) => typeof line === 'string' && ERROR_LINE.test(line)
 
 // su prints its Password: prompt first, so a failed su starts with a line that is not an error

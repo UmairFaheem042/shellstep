@@ -13,6 +13,7 @@ import scheduleJobs from './schedule-jobs'
 import packageManagement from './package-management'
 import disksAndFilesystem from './disks-and-filesystem'
 import shellConfiguration from './shell-configuration'
+import networkEssentials from './network-essentials'
 
 // extra lesson data, merged into the course by course.js
 export default {
@@ -31,4 +32,5 @@ export default {
   'package-management': packageManagement,
   'disks-and-filesystem': disksAndFilesystem,
   'shell-configuration': shellConfiguration,
+  'network-essentials': networkEssentials,
 }

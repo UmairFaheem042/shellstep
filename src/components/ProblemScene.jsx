@@ -20,6 +20,7 @@ const SCENES = {
   'package-management': 'packages',
   'disks-and-filesystem': 'drives',
   'shell-configuration': 'dotfile',
+  'network-essentials': 'network',
 }
 
 const CAPTIONS = {
@@ -41,6 +42,7 @@ const CAPTIONS = {
   packages: 'You need htop, and it is not installed. Download an installer, or is there a better way?',
   drives: 'A new disk is plugged in, but nothing in the file tree changed. Where is it?',
   dotfile: 'Terminal one knows ll. A new terminal does not. Why?',
+  network: 'The page will not load. Is it this machine, the router, DNS or the server?',
   question: 'There is a problem to solve. Step through the lesson to solve it.',
 }
 
@@ -481,6 +483,25 @@ function DotfileScene() {
   )
 }
 
+function NetworkScene() {
+  const hops = ['router', 'DNS', 'server']
+  return (
+    <div className="pipe-row">
+      <div className="pipe-stage pipe-source">this PC</div>
+      {hops.flatMap((h, i) => [
+        <span className="pipe-arrow" key={`a${i}`}>
+          →
+        </span>,
+        <div className="pipe-stage" key={h} style={{ animationDelay: `${i * 0.3}s` }}>
+          {h}
+        </div>,
+      ])}
+      <span className="pipe-arrow">→</span>
+      <div className="pipe-stage pipe-result">?</div>
+    </div>
+  )
+}
+
 export default function ProblemScene({ lessonId, speed, paused }) {
   const scene = SCENES[lessonId] ?? 'question'
   return (
@@ -503,6 +524,7 @@ export default function ProblemScene({ lessonId, speed, paused }) {
       {scene === 'packages' && <PackagesScene />}
       {scene === 'drives' && <DrivesScene />}
       {scene === 'dotfile' && <DotfileScene />}
+      {scene === 'network' && <NetworkScene />}
       {scene === 'question' && <div className="q-big">?</div>}
       <div className="scene-cap">{CAPTIONS[scene]}</div>
     </div>

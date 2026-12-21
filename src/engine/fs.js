@@ -55,6 +55,8 @@ const SVC_BIN_NAMES = ['ps', 'top', 'kill', 'sleep', 'systemctl', 'journalctl']
 const MON_BIN_NAMES = ['df', 'du', 'free', 'uptime', 'vmstat', 'crontab', 'at', 'atq', 'atrm']
 // added with the package, disk and shell-configuration lessons; their inode numbers count up from 131700 (see createFs)
 const SETUP_BIN_NAMES = ['apt', 'apt-get', 'dpkg', 'dnf', 'mount', 'umount', 'lsblk', 'env', 'printenv', 'tee']
+// added with the network lesson; their inode numbers count up from 131800 (see createFs)
+const NET_BIN_NAMES = ['ip', 'ping', 'ss', 'curl', 'ssh', 'dig']
 
 // the one config file the disks lesson needs. UUIDs match the lsblk table in setupops.js
 const FSTAB = [
@@ -192,6 +194,8 @@ export function createFs() {
   const fm = (node) => ({ ...node, ino: monIno++ })
   let setupIno = 131700
   const fp = (node) => ({ ...node, ino: setupIno++ })
+  let netIno = 131800
+  const fn = (node) => ({ ...node, ino: netIno++ })
   const unit = (text) => fx(f(text, { ...R, mtime: '2026-12-02 09:00' }))
   const wants = (name) => fx(lnk('/usr/lib/systemd/system/' + name + '.service'))
 
@@ -348,7 +352,7 @@ export function createFs() {
       tmp: d({}, { ...R, mode: 'rwxrwxrwt' }),
       usr: d(
         {
-          bin: d({ ...Object.fromEntries(USR_BIN_NAMES.map((name) => [name, bin(40000)])), ...Object.fromEntries(SVC_BIN_NAMES.map((name) => [name, fx(bin(40000))])), ...Object.fromEntries(MON_BIN_NAMES.map((name) => [name, fm(bin(40000))])), ...Object.fromEntries(SETUP_BIN_NAMES.map((name) => [name, fp(bin(40000))])) }, R),
+          bin: d({ ...Object.fromEntries(USR_BIN_NAMES.map((name) => [name, bin(40000)])), ...Object.fromEntries(SVC_BIN_NAMES.map((name) => [name, fx(bin(40000))])), ...Object.fromEntries(MON_BIN_NAMES.map((name) => [name, fm(bin(40000))])), ...Object.fromEntries(SETUP_BIN_NAMES.map((name) => [name, fp(bin(40000))])), ...Object.fromEntries(NET_BIN_NAMES.map((name) => [name, fn(bin(40000))])) }, R),
           lib: d(
             {
               systemd: fx(
@@ -367,7 +371,7 @@ export function createFs() {
           share: d(
             {
               man: d(
-                { man1: d({ ...Object.fromEntries(MAN_PAGE_NAMES.map((name) => [name + '.1.gz', man()])), ...Object.fromEntries(SVC_BIN_NAMES.map((name) => [name + '.1.gz', fx(man())])), ...Object.fromEntries(MON_BIN_NAMES.map((name) => [name + '.1.gz', fm(man())])), ...Object.fromEntries(SETUP_BIN_NAMES.map((name) => [name + '.1.gz', fp(man())])) }, R) },
+                { man1: d({ ...Object.fromEntries(MAN_PAGE_NAMES.map((name) => [name + '.1.gz', man()])), ...Object.fromEntries(SVC_BIN_NAMES.map((name) => [name + '.1.gz', fx(man())])), ...Object.fromEntries(MON_BIN_NAMES.map((name) => [name + '.1.gz', fm(man())])), ...Object.fromEntries(SETUP_BIN_NAMES.map((name) => [name + '.1.gz', fp(man())])), ...Object.fromEntries(NET_BIN_NAMES.map((name) => [name + '.1.gz', fn(man())])) }, R) },
                 R
               ),
             },
