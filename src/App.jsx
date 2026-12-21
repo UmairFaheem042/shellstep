@@ -1,8 +1,9 @@
+import { lazy, Suspense } from 'react'
 import { Routes, Route, Navigate } from 'react-router-dom'
 import Header from './components/Header'
 import Learn from './pages/Learn'
-import Cheatsheets from './pages/Cheatsheets'
-import About from './pages/About'
+const Cheatsheets = lazy(() => import('./pages/Cheatsheets'))
+const About = lazy(() => import('./pages/About'))
 import useLocalStorage from './hooks/useLocalStorage'
 import { getLesson } from './data/course'
 
@@ -26,6 +27,7 @@ export default function App() {
   return (
     <>
       <Header progress={progress} />
+      <Suspense fallback={null}>
       <Routes>
         <Route path="/learn" element={<LearnIndex />} />
         <Route path="/learn/:lessonId" element={<Learn setProgress={setProgress} />} />
@@ -33,6 +35,7 @@ export default function App() {
         <Route path="/about" element={<About />} />
         <Route path="*" element={<Navigate to="/learn" replace />} />
       </Routes>
+      </Suspense>
     </>
   )
 }

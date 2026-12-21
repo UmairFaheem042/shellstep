@@ -26,3 +26,14 @@ dist-ssr
 CLAUDE.md
 
 .gitignore
+
+# Environment and keys (none are used today; this keeps them out if ever added)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Deploy tooling
+.vercel
+.netlify
