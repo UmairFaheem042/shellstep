@@ -152,7 +152,7 @@ kbd {
 }
 .brand { font-size: 26px; font-weight: 800; letter-spacing: -0.03em; color: var(--ink); text-decoration: none; justify-self: start; }
 .brand span { color: var(--coral-ink); }
-.header-right { display: flex; align-items: center; gap: 10px; justify-self: end; }
+.header-right { display: flex; align-items: center; gap: 10px; justify-self: end; grid-column: -2 / -1; }
 .header-progress { margin-right: 6px; font-size: 14px; color: var(--muted); white-space: nowrap; }
 .header-right .btn { height: 38px; }
 .search-btn kbd { margin-left: 2px; font-weight: 700; }

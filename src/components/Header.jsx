@@ -34,7 +34,10 @@ export default function Header({ progress }) {
         shell<span>step</span>
       </Link>
 
-      <LessonPicker key={match?.params.lessonId} lessonId={match?.params.lessonId} progress={progress} />
+      {/* the lesson picker only belongs on the Learn pages */}
+      {!onCheatsheets && (
+        <LessonPicker key={match?.params.lessonId} lessonId={match?.params.lessonId} progress={progress} />
+      )}
 
       <div className="header-right">
         <span className="header-progress">
