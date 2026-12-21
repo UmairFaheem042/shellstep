@@ -76,7 +76,7 @@ const raw = [
                 cwd: "~",
                 cmd: "ls /",
                 out: [
-                  "bin  boot  dev  etc  home  lib  proc  root  tmp  usr  var",
+                  "bin  boot  dev  etc  home  lib  mnt  proc  root  tmp  usr  var",
                 ],
               },
             ],

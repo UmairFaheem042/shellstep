@@ -1,6 +1,6 @@
 import { Fragment } from 'react'
 import { Cpu, HardDrive, Monitor, Terminal as TerminalIcon } from 'lucide-react'
-import { CMD_HINT, argHint, optionHint } from '../engine/explain'
+import { CMD_HINT, argHint, hintKey, optionHint } from '../engine/explain'
 
 const OP_LABEL = { '|': 'pipe into next', '&&': 'then, if ok', ';': 'then' }
 
@@ -51,7 +51,7 @@ export default function FlowStage({ kind, view, isErr, caption, recap, speed, pa
                       kind="cmd"
                       label="command"
                       text={seg.command}
-                      hint={CMD_HINT[seg.command] ?? 'not a known program'}
+                      hint={CMD_HINT[hintKey(seg.command)] ?? 'a name looked up in your aliases and the PATH folders'}
                     />
                   )}
                   {seg.options.slice(0, sv.optsShown).map((o, i) => (

@@ -11,9 +11,12 @@ import { createProcState, freeJobId, parseSleep, procCommands, procDocs, startJo
 import { createServiceState, serviceProcessExited, svcCommands, svcDocs } from './svcops'
 import { monCommands, monDocs } from './monops'
 import { createSchedState, schedCommands, schedDocs } from './schedops'
+import {
+  ASSIGN_RE, SHELL_BUILTINS, aliasText, commandVisible, createSetupState, envMap, findOnPath, packageBinary, setVar, setupCommands, setupDocs, splitAssignment, withTempVars,
+} from './setupops'
 
 // built into bash itself, so running one on its own starts no new process
-const BUILTIN_NAMES = new Set(['cd', 'pwd', 'echo', 'umask', 'exit', 'help', 'kill', 'jobs', 'bg', 'fg'])
+const BUILTIN_NAMES = SHELL_BUILTINS
 
 const OPERATOR_TEXT = 'This practice shell does not support that operator yet.'
 
@@ -80,6 +83,7 @@ const docs = {
   ...svcDocs,
   ...monDocs,
   ...schedDocs,
+  ...setupDocs,
 }
 
 function helpText(name) {
@@ -122,7 +126,10 @@ function tokenize(line, env) {
     quoted = false
   }
   const readVar = (i) => {
-    const m = line.slice(i + 1).match(/^[A-Za-z_][A-Za-z0-9_]*/)
+    const rest = line.slice(i + 1)
+    const braced = rest.match(/^\{([A-Za-z_][A-Za-z0-9_]*)\}/)
+    if (braced) return { value: env[braced[1]] ?? '', next: i + 1 + braced[0].length }
+    const m = rest.match(/^[A-Za-z_][A-Za-z0-9_]*/)
     if (!m) return null
     return { value: env[m[0]] ?? '', next: i + 1 + m[0].length }
   }
@@ -209,6 +216,33 @@ function tokenize(line, env) {
   if (q) return { error: 'syntax error: unterminated quote' }
   push()
   return { tokens }
+}
+
+// the first word of a command is swapped for its alias text (bash does this once per name, so
+// alias ls='ls -l' does not loop). Words after a leading NAME=value are not expanded: rare, and bash differs here
+function expandAliases(sh, tokens, env, seen = new Set()) {
+  const out = []
+  let atStart = true
+  for (const t of tokens) {
+    if (t.op) {
+      out.push(t)
+      atStart = t.text === '|' || t.text === '&&' || t.text === ';' || t.text === '&'
+      continue
+    }
+    const text = atStart && !t.quoted ? aliasText(sh, t.text) : undefined
+    atStart = false
+    if (text === undefined || seen.has(t.text)) {
+      out.push(t)
+      continue
+    }
+    const sub = tokenize(text, env)
+    if (sub.error) {
+      out.push(t)
+      continue
+    }
+    out.push(...expandAliases(sh, sub.tokens, env, new Set([...seen, t.text])))
+  }
+  return out
 }
 
 function globExpand(text, cwd, root) {
@@ -510,6 +544,7 @@ const commands = {
   ...svcCommands,
   ...monCommands,
   ...schedCommands,
+  ...setupCommands,
 
   help: () => ({
     out: [
@@ -525,6 +560,8 @@ const commands = {
       '  systemctl journalctl',
       '  df du free uptime vmstat',
       '  crontab at atq atrm',
+      '  apt apt-get dpkg dnf mount umount lsblk',
+      '  export unset env printenv alias unalias source type command exec bash sh tee',
       '',
       'Redirect output into a file with > (replace) or >> (append).',
       'Redirect a file in as input with <, and errors out with 2> or 2>>.',
@@ -536,7 +573,7 @@ const commands = {
 
 /* ---------- output redirection ---------- */
 
-const ERROR_RE = /^(bash|ls|cat|tree|uname|cd|head|tail|wc|sort|cp|mv|rm|mkdir|rmdir|touch|ln|tar|gzip|gunzip|zip|unzip|stat|file|readlink|less|man|sudo|grep|find|locate|which|whereis|nano|vim|uniq|cut|tr|sed|awk|diff|chmod|chown|umask|su|passwd|useradd|id|top|sleep|systemctl|journalctl|df|du|free|uptime|vmstat|crontab|at): |: (No such file or directory|Permission denied|Operation not permitted|Is a directory|Not a directory|File exists|Directory not empty|Interactive authentication required\.)$| is not in the sudoers file\.$|^Try '|^(Failed to |Job for |Unit \S+ could not be found|Unknown command verb|Too few arguments|error: (unsupported|process ID|user name))|^(no crontab for |Cannot find jobid |Garbled time$|errors in crontab file)|^"[^"]*":\d+: bad /
+const ERROR_RE = /^(bash|ls|cat|tree|uname|cd|head|tail|wc|sort|cp|mv|rm|mkdir|rmdir|touch|ln|tar|gzip|gunzip|zip|unzip|stat|file|readlink|less|man|sudo|grep|find|locate|which|whereis|nano|vim|uniq|cut|tr|sed|awk|diff|chmod|chown|umask|su|passwd|useradd|id|top|sleep|systemctl|journalctl|df|du|free|uptime|vmstat|crontab|at|apt|apt-get|dpkg|dnf|mount|umount|lsblk|env|tee|exec|dpkg-query): |: (No such file or directory|Permission denied|Operation not permitted|Is a directory|Not a directory|File exists|Directory not empty|Interactive authentication required\.)$| is not in the sudoers file\.$|^Try '|^(Failed to |Job for |Unit \S+ could not be found|Unknown command verb|Too few arguments|error: (unsupported|process ID|user name))|^(no crontab for |Cannot find jobid |Garbled time$|errors in crontab file)|^"[^"]*":\d+: bad |^[EW]: |^(No match for argument: |Error: (This command|Unable to find|No matching|Need a|The operation)|Operation aborted\.)/
 
 function resolveWriteTarget(sh, path) {
   const abs = resolve(sh.cwd, path)
@@ -620,12 +657,18 @@ function runPath(sh, path, args, stdin) {
   if (!node) return fail('No such file or directory')
   if (node.type === 'dir') return fail('Is a directory')
   if (!canExec(node) || (!node.binary && !canRead(node))) return fail('Permission denied')
-  if (node.binary) return sh.dispatch(splitPath(abs).name, args, stdin) ?? fail('cannot execute binary file')
-  // a script: each line runs in turn, as the user who started it
+  if (node.binary) return sh.runCommand(splitPath(abs).name, args, stdin) ?? fail('cannot execute binary file')
+  // a script: each line runs in turn, as the user who started it (aliases are not expanded in scripts)
   const out = []
-  for (const line of node.content.split('\n')) {
-    if (!line.trim() || line.startsWith('#')) continue
-    out.push(...sh.exec(line).out)
+  const wasScript = sh.inScript
+  sh.inScript = true
+  try {
+    for (const line of node.content.split('\n')) {
+      if (!line.trim() || line.startsWith('#')) continue
+      out.push(...sh.exec(line).out)
+    }
+  } finally {
+    sh.inScript = wasScript
   }
   return { out }
 }
@@ -679,15 +722,24 @@ function runStages(sh, stages, procsOf) {
       effectiveStdin = linesOfContent(node.content)
     }
 
-    const args = words.flatMap((t) => (!t.quoted && /[*?]/.test(t.text) ? globExpand(t.text, sh.cwd, sh.fs) : [t.text]))
+    // leading NAME=value words are assignments: alone they set shell variables, before a command they last for that one command
+    let lead = 0
+    while (lead < words.length && ASSIGN_RE.test(words[lead].text)) lead++
+    const assigns = words.slice(0, lead).map((t) => splitAssignment(t.text, sh.home))
+    const cmdWords = words.slice(lead)
+
+    const args = cmdWords.flatMap((t) => (!t.quoted && /[*?]/.test(t.text) ? globExpand(t.text, sh.cwd, sh.fs) : [t.text]))
     if (!args.length) {
+      for (const a of assigns) setVar(sh, a.name, a.value)
       res = { out: [] }
     } else {
       const [cmd, ...rest] = args
-      res = sh.dispatch(cmd, rest, effectiveStdin) ?? {
-        out: [`bash: ${cmd}: command not found`],
-        fail: true,
-      }
+      const run = () =>
+        sh.dispatch(cmd, rest, effectiveStdin) ?? {
+          out: [`bash: ${cmd}: command not found`],
+          fail: true,
+        }
+      res = assigns.length ? withTempVars(sh, assigns, run) : run()
     }
 
     if (errRedir) {
@@ -741,6 +793,7 @@ export function createShell(fs = createFs()) {
     ...createProcState(), // procs, pids, jobs: see procops.js
     ...createServiceState(), // services, journal: see svcops.js
     ...createSchedState(), // crontabs, at jobs: see schedops.js
+    ...createSetupState(), // variables, aliases, packages, mounts: see setupops.js
     get home() {
       return findUser(sh, sh.user).home
     },
@@ -751,24 +804,26 @@ export function createShell(fs = createFs()) {
   // make permission checks and new-file ownership use the user the shell is running as
   sh.applyIdentity = () => setIdentity(identityOf(sh, sh.user))
 
-  // run one command by name or path; null when there is no such command (also used by sudo)
-  sh.dispatch = (cmd, args, stdin) => {
-    if (cmd.includes('/')) return runPath(sh, cmd, args, stdin)
+  // run a built-in command or an installed program by its name, without asking PATH (a full path like /bin/ls lands here)
+  sh.runCommand = (cmd, args, stdin) => {
     const fn = commands[cmd]
-    if (!fn) return null
+    if (!fn) return packageBinary(sh, cmd, args)
     const asksHelp = cmd === 'sudo' ? args[0] === '--help' : args.includes('--help') && cmd !== 'echo'
     if (asksHelp && docs[cmd]) return { out: helpText(cmd) }
     return fn(sh, args, stdin)
   }
 
-  sh.env = () => ({
-    HOME: sh.home,
-    USER: sh.user,
-    PWD: sh.cwd,
-    SHELL: '/bin/bash',
-    HOSTNAME: 'linux',
-    PATH: '/usr/local/bin:/usr/bin:/bin',
-  })
+  // run one command by name or path; null when there is no such command (also used by sudo).
+  // A bare name is looked up the way bash does it: shell builtins first, then the folders of PATH.
+  sh.dispatch = (cmd, args, stdin) => {
+    if (cmd.includes('/')) return runPath(sh, cmd, args, stdin)
+    if (commands[cmd]) return SHELL_BUILTINS.has(cmd) || commandVisible(sh, cmd) ? sh.runCommand(cmd, args, stdin) : null
+    const hit = findOnPath(sh, cmd)
+    if (!hit) return null
+    return hit.node.binary ? packageBinary(sh, cmd, args) : runPath(sh, hit.abs, args, stdin)
+  }
+
+  sh.env = () => envMap(sh)
 
   const ALLOWED_OPS = new Set(['>', '>>', '<', '|', '&&', ';', '&', '2>', '2>>'])
 
@@ -789,8 +844,10 @@ export function createShell(fs = createFs()) {
   }
 
   const runLine = (trimmed) => {
-    const tk = tokenize(trimmed, sh.env())
+    const env = sh.env()
+    const tk = tokenize(trimmed, env)
     if (tk.error) return { out: [`bash: ${tk.error}`] }
+    if (!sh.inScript && Object.keys(sh.shAliases).length) tk.tokens = expandAliases(sh, tk.tokens, env)
     if (tk.tokens.some((t) => t.op && !ALLOWED_OPS.has(t.text))) return { out: [OPERATOR_TEXT] }
 
     // split into `;` / `&&` separated statements, each itself a `|` pipeline

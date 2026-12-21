@@ -334,7 +334,7 @@ function umaskCommand(sh, args) {
 
 /* ---------- sudo, su, exit ---------- */
 
-const SHELL_ONLY = new Set(['cd', 'umask', 'exit', 'help', 'jobs', 'bg', 'fg'])
+const SHELL_ONLY = new Set(['cd', 'umask', 'exit', 'help', 'jobs', 'bg', 'fg', 'export', 'unset', 'alias', 'unalias', 'source', '.', 'type', 'exec'])
 
 function sudoCommand(sh, args, stdin) {
   let target = 'root'

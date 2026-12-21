@@ -73,9 +73,35 @@ export const CMD_HINT = {
   at: 'run a command once, later',
   atq: 'list the waiting at jobs',
   atrm: 'cancel an at job',
+  apt: 'install and update software',
+  'apt-get': 'install and update software (script-friendly)',
+  dpkg: 'list the installed packages',
+  dnf: 'install and update software (Fedora and RHEL)',
+  mount: 'attach a disk to a folder',
+  umount: 'detach a disk from its folder',
+  lsblk: 'list disks and partitions',
+  export: 'pass a variable on to programs you start',
+  unset: 'forget a variable',
+  env: 'show the exported variables',
+  printenv: 'print environment variables',
+  alias: 'give a command a short name',
+  unalias: 'remove a short name',
+  source: 'run a file in this shell',
+  '.': 'run a file in this shell',
+  type: 'say how a name would be read',
+  command: 'run or look up a command',
+  exec: 'replace the shell',
+  bash: 'start a shell',
+  sh: 'start a plain shell',
+  tee: 'write the input to a file and the screen',
+  '=': 'set a shell variable',
 }
 
-const BUILTIN = new Set(['cd', 'pwd', 'echo', 'help', 'clear', 'umask', 'exit', 'kill', 'jobs', 'bg', 'fg'])
+// NAME=value is not a program: the shell stores it. Every hint table is looked up through this key
+const ASSIGN = /^[A-Za-z_][A-Za-z0-9_]*=/
+export const hintKey = (cmd) => (ASSIGN.test(cmd) ? '=' : cmd)
+
+const BUILTIN = new Set(['cd', 'pwd', 'echo', 'help', 'clear', 'umask', 'exit', 'kill', 'jobs', 'bg', 'fg', 'export', 'unset', 'alias', 'unalias', 'source', '.', 'type', 'command', 'exec', '='])
 export const NODE_IDS = ['terminal', 'shell', 'kernel', 'fs']
 
 const FLAG_HINT = {
@@ -124,6 +150,17 @@ const FLAG_HINT = {
   uptime: { p: 'pretty: only how long', s: 'since: when it started' },
   vmstat: { a: 'active and inactive memory', s: 'event counters', S: 'unit for the memory columns' },
   crontab: { l: 'list', r: 'remove', e: 'edit', u: 'whose crontab' },
+  apt: { y: 'answer yes to every question' },
+  'apt-get': { y: 'answer yes to every question' },
+  dnf: { y: 'answer yes to every question' },
+  dpkg: { l: 'list installed packages', s: 'show the status of one package' },
+  mount: { a: 'everything in /etc/fstab', t: 'the file system type', o: 'mount options' },
+  lsblk: { f: 'file system type, UUID and free space', l: 'a plain list, not a tree', n: 'no heading line', d: 'disks only', o: 'which columns' },
+  export: { p: 'list what is exported', n: 'stop exporting' },
+  command: { v: 'say what the name would run' },
+  bash: { c: 'run this text as a command line' },
+  sh: { c: 'run this text as a command line' },
+  tee: { a: 'append, do not overwrite' },
   at: { f: 'read the commands from a file', l: 'list the waiting jobs', d: 'delete a job', c: 'show what a job runs' },
 }
 
@@ -214,6 +251,18 @@ const KERNEL_TEXT = {
   at: 'the at command stores the job where the atd daemon will find it',
   atq: 'asks the at queue which jobs are waiting',
   atrm: 'asks the at queue to drop the job',
+  apt: 'asks the package system to fetch, unpack and register software (only root may)',
+  'apt-get': 'asks the package system to fetch, unpack and register software (only root may)',
+  dpkg: 'asks the package database what is installed',
+  dnf: 'asks the package system to fetch, unpack and register software (only root may)',
+  mount: 'asks the kernel to attach the file system on the disk to the folder (only root may)',
+  umount: 'asks the kernel to detach the file system (it refuses while something is using it)',
+  lsblk: 'asks the kernel for the block devices it knows about',
+  env: 'prints the environment the shell passes on',
+  printenv: 'prints the environment the shell passes on',
+  bash: 'the shell starts another shell program, which sees only the exported variables',
+  sh: 'the shell starts another shell program, which sees only the exported variables',
+  tee: 'asks the kernel to open the file and write what came in on the pipe',
 }
 
 const FS_TEXT = {
@@ -266,6 +315,16 @@ const FS_TEXT = {
   at: 'the job and its commands are saved in the at queue',
   atq: 'the waiting jobs are read from the at queue',
   atrm: 'the job file is removed from the at queue',
+  apt: 'the package files are written to disk and the list of installed packages changes',
+  'apt-get': 'the package files are written to disk and the list of installed packages changes',
+  dpkg: 'the list of installed packages is read from /var/lib/dpkg',
+  dnf: 'the package files are written to disk and the list of installed packages changes',
+  mount: 'the disk\u2019s files now appear inside the mount point (and what was there is hidden)',
+  umount: 'the mount point shows its own files again',
+  lsblk: 'the disks and partitions are read from /sys',
+  env: 'nothing on disk: the environment lives in memory',
+  printenv: 'nothing on disk: the environment lives in memory',
+  tee: 'the file on disk is written, and the text is also printed',
   whoami: 'the user name is looked up from the user id',
   id: 'the ids are looked up in the account files',
   chmod: 'the permission bits stored in the inode change: the data does not',
@@ -309,6 +368,9 @@ function parseSegment(toks) {
     if (cmd === 'du' && t === '-d') return true
     if (cmd === 'vmstat' && t === '-S') return true
     if (cmd === 'crontab' && t === '-u') return true
+    if (cmd === 'mount' && (t === '-t' || t === '-o')) return true
+    if (cmd === 'lsblk' && t === '-o') return true
+    if ((cmd === 'bash' || cmd === 'sh') && t === '-c') return true
     if (cmd === 'at' && t === '-f') return true
     if (cmd === 'ps' && (t === '-u' || t === '-p')) return true
     if (cmd === 'kill' && t === '-s') return true
@@ -393,7 +455,7 @@ const joinSegments = (segments, connectors) =>
 export function reachFor(cmd, redirect = false) {
   if (cmd === 'clear') return 0
   if (cmd === 'sudo') return 2 // bare sudo: the kernel is asked to check the rules
-  if (['umask', 'exit', 'jobs', 'bg', 'fg'].includes(cmd)) return 1 // shell builtins: the shell changes its own state
+  if (ASSIGN.test(cmd) || ['umask', 'exit', 'jobs', 'bg', 'fg', 'export', 'unset', 'alias', 'unalias', 'type', 'command'].includes(cmd)) return 1 // shell builtins: the shell changes its own state
   if (['kill', 'sleep'].includes(cmd)) return 2 // only the kernel is involved: no file is touched
   if (cmd.includes('/')) return 3 // ./script.sh: the file is read from disk to run it
   if (['cd', 'pwd'].includes(cmd) && !redirect) return cmd === 'cd' ? 2 : 1
@@ -493,7 +555,7 @@ export function argHint(cmd, arg, role = null, parts = null) {
   return 'relative path'
 }
 
-export function hopCaption(cmd, nodeId, parts = null) {
+export function hopCaption(cmd, nodeId, parts = null, isErr = false) {
   const multi = parts && parts.segments && parts.segments.length > 1
   const hasPipe = multi && parts.connectors.includes('|')
   const last = multi ? parts.segments[parts.segments.length - 1] : null
@@ -504,7 +566,12 @@ export function hopCaption(cmd, nodeId, parts = null) {
     if (viaSudo) return 'bash starts sudo, which checks the rules and then runs the real command as root'
     if (cmd.includes('/')) return 'bash runs the file at that path directly. It only works if the file has the x (execute) permission'
     if (multi) return `bash runs each part in turn: ${joinSegments(parts.segments, parts.connectors)}`
-    if (!CMD_HINT[cmd]) return `bash searches your PATH for "${cmd}" and finds nothing`
+    if (ASSIGN.test(cmd)) return 'the shell stores the variable in its own memory: no program is started. Use export to pass it on'
+    if (!CMD_HINT[cmd]) {
+      return isErr
+        ? `bash searches your PATH for "${cmd}" and finds nothing`
+        : `bash looks "${cmd}" up (an alias, or a program in one of the PATH folders) and runs what it finds`
+    }
     return BUILTIN.has(cmd)
       ? `${cmd} is built into bash, so the shell runs it itself`
       : `bash finds the ${cmd} program and starts it`
@@ -629,7 +696,7 @@ export function progressFrac(plan, idx) {
   return upto / total
 }
 
-const ERROR_LINE = /^(bash|ls|cat|tree|uname|cd|head|tail|wc|sort|cp|mv|rm|mkdir|rmdir|touch|ln|tar|gzip|gunzip|zip|unzip|stat|file|readlink|less|man|sudo|grep|find|locate|which|whereis|chmod|chown|umask|su|passwd|useradd|id|top|sleep|systemctl|journalctl|df|du|free|uptime|vmstat|crontab|at): |: (No such file or directory|Permission denied|Operation not permitted|Is a directory|Not a directory|File exists|Directory not empty|Interactive authentication required\.)$| is not in the sudoers file\.$|^No manual entry|^\s*zip (error|warning)|^(Failed to |Job for |Unit \S+ could not be found|Unknown command verb|Too few arguments|error: (unsupported|process ID|user name))|^(no crontab for |Cannot find jobid |Garbled time$|errors in crontab file)|^"[^"]*":\d+: bad /
+const ERROR_LINE = /^(bash|ls|cat|tree|uname|cd|head|tail|wc|sort|cp|mv|rm|mkdir|rmdir|touch|ln|tar|gzip|gunzip|zip|unzip|stat|file|readlink|less|man|sudo|grep|find|locate|which|whereis|chmod|chown|umask|su|passwd|useradd|id|top|sleep|systemctl|journalctl|df|du|free|uptime|vmstat|crontab|at|apt|apt-get|dpkg|dnf|mount|umount|lsblk|env|tee|exec|dpkg-query): |: (No such file or directory|Permission denied|Operation not permitted|Is a directory|Not a directory|File exists|Directory not empty|Interactive authentication required\.)$| is not in the sudoers file\.$|^No manual entry|^\s*zip (error|warning)|^(Failed to |Job for |Unit \S+ could not be found|Unknown command verb|Too few arguments|error: (unsupported|process ID|user name))|^(no crontab for |Cannot find jobid |Garbled time$|errors in crontab file)|^"[^"]*":\d+: bad |^[EW]: |^(No match for argument: |Error: (This command|Unable to find|No matching|Need a|The operation)|Operation aborted\.)/
 export const isErrorLine = (line) => typeof line === 'string' && ERROR_LINE.test(line)
 
 // su prints its Password: prompt first, so a failed su starts with a line that is not an error
@@ -654,7 +721,7 @@ export function captionFor(view, isErr) {
   if (k === 'redir') return 'A redirect sends the output into a file instead of the screen'
   if (k === 'bg') return 'A & at the end runs the command in the background, so the prompt comes straight back'
   if (k === 'enter') return 'Enter sends the whole line to the shell'
-  if (k === 'hop') return hopCaption(cmd, NODE_IDS[view.phase.node], view.parts)
+  if (k === 'hop') return hopCaption(cmd, NODE_IDS[view.phase.node], view.parts, isErr)
   if (k === 'back') return isErr ? 'The error message travels back to the terminal' : 'The result travels back to the terminal'
   if (k === 'out' || k === 'done') {
     if (!view.parts) return 'Read the explanation on the right'

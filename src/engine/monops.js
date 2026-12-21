@@ -340,7 +340,7 @@ function vmstatCommand(sh, args) {
 /* ---------- df ---------- */
 
 // the mounted file systems: a fixed table, in KiB. The app log warned at 09:02 that the disk was at 81%
-const DISKS = [
+export const DISKS = [
   { dev: 'udev', type: 'devtmpfs', mount: '/dev', size: 3990820, used: 0, avail: 3990820, inodes: 997705, iused: 428 },
   { dev: 'tmpfs', type: 'tmpfs', mount: '/run', size: 401828, used: 1152, avail: 400676, inodes: 1004570, iused: 782 },
   { dev: '/dev/sda2', type: 'ext4', mount: '/', size: 30787492, used: 23665000, avail: 5583118, inodes: 1966080, iused: 412346 },
@@ -366,10 +366,12 @@ function humanSI(n) {
 const usePct = (used, free) => (used + free === 0 ? '-' : Math.ceil((used * 100) / (used + free)) + '%')
 
 // the mount point that holds an absolute path: the longest one that is a prefix of it
-function mountOf(abs) {
-  let best = DISKS[0]
+// (mounts are read from sh.mounts, so a disk mounted with mount shows up here)
+function mountOf(sh, abs) {
+  const disks = sh.mounts ?? DISKS
+  let best = disks[0]
   let len = -1
-  for (const d of DISKS) {
+  for (const d of disks) {
     const hit = d.mount === '/' || abs === d.mount || abs.startsWith(d.mount + '/')
     if (hit && d.mount.length > len) {
       best = d
@@ -405,11 +407,11 @@ function dfCommand(sh, args) {
         failed = true
         continue
       }
-      const d = mountOf(abs)
+      const d = mountOf(sh, abs)
       if (!rows.includes(d)) rows.push(d)
     }
     if (!rows.length) return { out, fail: true }
-  } else rows = [...DISKS]
+  } else rows = [...(sh.mounts ?? DISKS)]
   if (p.vals.t !== undefined) rows = rows.filter((d) => d.type === p.vals.t)
   if (p.vals.x !== undefined) rows = rows.filter((d) => d.type !== p.vals.x)
   if (!rows.length) return err('df: no file systems processed')

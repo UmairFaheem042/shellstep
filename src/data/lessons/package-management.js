@@ -1,0 +1,143 @@
+export default {
+  statLabels: ['MANAGER', 'INSTALLED', 'UPDATES'],
+  recapLimit: 20, // this lesson uses more than the usual 12 distinct commands
+  suggestions: [
+    'apt list --installed',
+    'sudo apt update',
+    'apt search htop',
+    'apt show jq',
+    'sudo apt install -y htop',
+    'dpkg -l nginx',
+    'sudo apt remove jq',
+    'man apt',
+  ],
+  steps: [
+    {
+      label: 'The question',
+      badge: 'PROBLEM',
+      title: 'How do I get htop onto this machine?',
+      body: [
+        'You need a tool that is not installed yet: a better process viewer, a JSON formatter, a web server. On Windows you would download an installer from a website and click through it. On Linux that is almost never how it goes.',
+        'Software comes as packages, from a catalog the distribution keeps. One command finds it, downloads it, installs what it needs and records it, and the same tool later updates or removes it cleanly. That tool is the package manager.',
+      ],
+      keyIdea: 'Do not download installers by hand. Ask the package manager, and let it track what it put where.',
+      terminal: [],
+    },
+    {
+      label: 'apt and dnf',
+      badge: 'CONCEPT',
+      title: 'Which package manager is this machine?',
+      body: [
+        'A package is an archive of files plus a note of what else it needs (its dependencies). A repository is a server that holds thousands of them. The package manager asks the repositories, works out what to fetch, and installs it all.',
+        'Which tool you use depends on the distribution family. Debian and Ubuntu use apt (and dpkg underneath). Fedora, RHEL and Rocky use dnf (and rpm underneath). The ideas are the same, and so are most verbs: install, remove, search, upgrade. cat /etc/os-release says Ubuntu here, so apt is the one on this machine.',
+      ],
+      keyIdea: 'Same job, two families: apt on Debian and Ubuntu, dnf on Fedora and RHEL.',
+      stats: { MANAGER: 'apt' },
+      terminal: [{ cmd: 'cat /etc/os-release' }, { cmd: 'apt --version' }],
+    },
+    {
+      label: 'apt update',
+      badge: 'COMMAND',
+      title: 'First refresh the catalog',
+      body: [
+        'apt keeps a local copy of what each repository offers. apt update downloads fresh copies of those lists. It installs nothing: it only updates what apt knows is available. Run it before you install, or you may be offered old versions.',
+        'Changing the system needs root. Without sudo, apt update stops at once with Permission denied on a lock file (the lock stops two package managers from working at the same time). With sudo it fetches the lists and ends with how many installed packages have a newer version: 3 here.',
+      ],
+      keyIdea: 'apt update refreshes the list of what exists. It does not upgrade anything.',
+      stats: { UPDATES: '3' },
+      terminal: [{ cmd: 'apt update' }, { cmd: 'sudo apt update' }],
+    },
+    {
+      label: 'Search and show',
+      badge: 'COMMAND',
+      title: 'Find a package and read about it first',
+      body: [
+        'apt search TEXT looks for the text in package names and descriptions. It needs no root, because it only reads the local lists. Each result shows the package name, its version and a one-line description.',
+        'apt show NAME prints the details: the version, how big it is once installed, where it comes from, and the Depends line, the other packages it needs. Read it when you are not sure a package is what you want. jq depends on two libraries, which is worth remembering for the next step.',
+      ],
+      keyIdea: 'search finds names. show tells you what a package is and what it pulls in.',
+      terminal: [{ cmd: 'apt search htop' }, { cmd: 'apt show jq' }],
+    },
+    {
+      label: 'Install',
+      badge: 'COMMAND',
+      title: 'sudo apt install',
+      body: [
+        'sudo apt install jq installs the package, and the two libraries it depends on (libjq1 and libonig5), automatically. apt first shows the plan: which packages are new, how much it will download (386 kB) and how much disk it will use. Then it asks Do you want to continue? [Y/n]. In this practice shell the answer is Y for you; add -y to skip the question, which scripts do.',
+        'Afterwards the program is on your PATH. which jq finds it in /usr/bin, and jq --version runs it. The two libraries were installed only because jq needed them, so apt marks them as automatic. That mark matters when you remove it.',
+      ],
+      keyIdea: 'You ask for one package. apt installs it with everything it depends on.',
+      stats: { INSTALLED: '32' },
+      terminal: [{ cmd: 'sudo apt install jq' }, { cmd: 'which jq' }, { cmd: 'jq --version' }, { cmd: 'apt list --installed jq*' }],
+    },
+    {
+      label: 'When it fails',
+      badge: 'COMMAND',
+      title: 'No root, no such package, already there',
+      body: [
+        'Three things go wrong most often. Without sudo you get the lock error, with the hint "are you root?". A misspelled or missing name gives E: Unable to locate package. If the package is already installed, apt says so and does nothing: nginx is already the newest version, 0 newly installed.',
+        'When search finds nothing, check the spelling, run apt update in case the lists are old, and remember that a package name is not always the same as the program it installs.',
+      ],
+      keyIdea: 'Read the E: line. It names the problem, and it is nearly always root, a typo or a stale list.',
+      terminal: [{ cmd: 'apt install htop' }, { cmd: 'sudo apt install nosuchpkg' }, { cmd: 'sudo apt install nginx' }],
+    },
+    {
+      label: 'Remove',
+      badge: 'COMMAND',
+      title: 'remove, then autoremove',
+      body: [
+        'sudo apt remove jq takes the program off. apt also tells you that libjq1 and libonig5 were installed automatically and are no longer required, and suggests sudo apt autoremove. That command removes every automatic package that nothing needs any more.',
+        'remove keeps the configuration files, in case you install again. sudo apt purge jq removes those too. Essential packages such as bash are protected: apt refuses to remove them. The installed count is back to 29 once the two libraries are gone.',
+      ],
+      keyIdea: 'remove takes the package. autoremove takes the leftovers. purge also takes the config.',
+      stats: { INSTALLED: '29' },
+      terminal: [{ cmd: 'sudo apt remove jq' }, { cmd: 'sudo apt autoremove' }, { cmd: 'which jq' }, { cmd: 'sudo apt remove bash' }],
+    },
+    {
+      label: 'Upgrade',
+      badge: 'COMMAND',
+      title: 'Keep what you have up to date',
+      body: [
+        'apt list --upgradable shows the installed packages for which update found a newer version: openssl, tzdata and vim. sudo apt upgrade installs all of them in one go: it downloads 2,828 kB and replaces each old version in place ("Unpacking ... over ..."). It never removes a package to do it.',
+        'Run apt update then apt upgrade regularly. Many of the updates are security fixes, so a server that is never updated is a risk. After the upgrade the list is empty.',
+      ],
+      keyIdea: 'update refreshes the list, upgrade installs what is newer. Run them as a pair.',
+      stats: { UPDATES: '0' },
+      terminal: [{ cmd: 'apt list --upgradable' }, { cmd: 'sudo apt upgrade' }, { cmd: 'apt list --upgradable' }],
+    },
+    {
+      label: 'dnf',
+      badge: 'COMMAND',
+      title: 'The same job with dnf',
+      body: [
+        'Ubuntu does not ship dnf, so this practice shell fakes a Fedora-style dnf over the same package list, so you can compare. The verbs match apt: dnf install, remove, search, info, upgrade. There is no separate update step, because dnf refreshes its own catalog when it is old.',
+        'The details differ. Package names can too: the Ubuntu package cron is cronie on Fedora, so dnf install cron finds no match. And the default answer to Is this ok [y/N] is No: press Enter alone and dnf says Operation aborted. Use -y, or type y.',
+      ],
+      keyIdea: 'apt install, dnf install: same idea. Check the name, and know the default answer.',
+      stats: { INSTALLED: '30' },
+      terminal: [{ cmd: 'sudo dnf install htop' }, { cmd: 'sudo dnf install -y htop' }, { cmd: 'sudo dnf install -y cron' }],
+    },
+    {
+      label: 'dpkg and apt-get',
+      badge: 'CONCEPT',
+      title: 'The tools underneath',
+      body: [
+        'dpkg is the low-level tool that apt calls. It knows what is installed but downloads nothing and cannot work out dependencies. Use it to ask questions: dpkg -l nginx lists the package and its version, and dpkg -s nginx shows its status. A line starting ii means installed and configured.',
+        'apt-get is the older front end to the same system. It has no search or show, and its output stays the same between releases, which is why install scripts use it. For typing by hand, use apt.',
+      ],
+      keyIdea: 'apt for you, apt-get for scripts, dpkg for questions about what is installed.',
+      terminal: [{ cmd: 'dpkg -l nginx' }, { cmd: 'dpkg -s nginx' }, { cmd: 'apt-get search ncdu' }],
+    },
+    {
+      label: 'Recap',
+      badge: 'RECAP',
+      title: 'What you can do now',
+      body: [
+        'sudo apt update refreshes the catalog, apt search and apt show look before you buy, sudo apt install adds a package with its dependencies, remove and autoremove take it off, and sudo apt upgrade applies updates. Anything that changes the system needs sudo.',
+        'dnf does the same on Fedora and RHEL, under different names and with a default of No. dpkg -l and dpkg -s answer what is installed.',
+      ],
+      keyIdea: 'Next up: disks and filesystems, with mount, lsblk and fstab.',
+      terminal: [],
+    },
+  ],
+}

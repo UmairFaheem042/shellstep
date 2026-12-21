@@ -53,6 +53,24 @@ const MAN_PAGE_NAMES = ['bash', 'cat', 'ls', 'pwd', ...USR_BIN_NAMES]
 const SVC_BIN_NAMES = ['ps', 'top', 'kill', 'sleep', 'systemctl', 'journalctl']
 // added with the monitoring and scheduling lessons; their inode numbers count up from 131600 (see createFs)
 const MON_BIN_NAMES = ['df', 'du', 'free', 'uptime', 'vmstat', 'crontab', 'at', 'atq', 'atrm']
+// added with the package, disk and shell-configuration lessons; their inode numbers count up from 131700 (see createFs)
+const SETUP_BIN_NAMES = ['apt', 'apt-get', 'dpkg', 'dnf', 'mount', 'umount', 'lsblk', 'env', 'printenv', 'tee']
+
+// the one config file the disks lesson needs. UUIDs match the lsblk table in setupops.js
+const FSTAB = [
+  '# /etc/fstab: static file system information.',
+  '#',
+  "# Use 'blkid' to print the universally unique identifier for a",
+  '# device; this may be used with UUID= as a more robust way to name devices',
+  '# that works even if disks are added and removed. See fstab(5).',
+  '#',
+  '# <file system>                           <mount point>  <type>  <options>          <dump>  <pass>',
+  '# / was on /dev/sda2 during installation',
+  'UUID=c1b7e1f0-5d3a-4b1e-9a7e-2f6d8c4b0a11 /              ext4    errors=remount-ro  0       1',
+  '# /boot/efi was on /dev/sda1 during installation',
+  'UUID=3A2B-91C4                            /boot/efi      vfat    umask=0077         0       1',
+  '',
+].join('\n')
 
 export const APP_LOG = [
   '2026-12-14 08:00:01 INFO  server started on port 8080',
@@ -172,16 +190,19 @@ export function createFs() {
   const fx = (node) => ({ ...node, ino: fixedIno++ })
   let monIno = 131600
   const fm = (node) => ({ ...node, ino: monIno++ })
+  let setupIno = 131700
+  const fp = (node) => ({ ...node, ino: setupIno++ })
   const unit = (text) => fx(f(text, { ...R, mtime: '2026-12-02 09:00' }))
   const wants = (name) => fx(lnk('/usr/lib/systemd/system/' + name + '.service'))
 
   const root = d(
     {
-      bin: d({ bash: bin(1446024), cat: bin(35000), ls: bin(138208), pwd: bin(35000) }, R),
+      bin: d({ bash: bin(1446024), cat: bin(35000), ls: bin(138208), pwd: bin(35000), sh: fp(bin(125688)) }, R),
       boot: d({ vmlinuz: f('', { ...R, size: 14500000, binary: true }) }, R),
       dev: d({ null: f('', { ...R, mode: 'rw-rw-rw-' }), tty: f('', { ...R, mode: 'rw-rw-rw-' }) }, R),
       etc: d(
         {
+          fstab: fp(f(FSTAB, { ...R, mtime: '2026-12-02 09:00' })),
           hostname: f('linux\n', R),
           hosts: f('127.0.0.1 localhost\n127.0.1.1 linux\n', R),
           nginx: d(
@@ -321,12 +342,13 @@ export function createFs() {
         R
       ),
       lib: d({ 'libc.so.6': f('', { ...R, mode: 'rwxr-xr-x', size: 2125328, binary: true }) }, R),
+      mnt: fp(d({}, R)),
       proc: d({ cpuinfo: f('', { ...R, size: 0 }), meminfo: f('', { ...R, size: 0 }) }, R),
       root: d({}, { ...R, mode: 'rwx------' }),
       tmp: d({}, { ...R, mode: 'rwxrwxrwt' }),
       usr: d(
         {
-          bin: d({ ...Object.fromEntries(USR_BIN_NAMES.map((name) => [name, bin(40000)])), ...Object.fromEntries(SVC_BIN_NAMES.map((name) => [name, fx(bin(40000))])), ...Object.fromEntries(MON_BIN_NAMES.map((name) => [name, fm(bin(40000))])) }, R),
+          bin: d({ ...Object.fromEntries(USR_BIN_NAMES.map((name) => [name, bin(40000)])), ...Object.fromEntries(SVC_BIN_NAMES.map((name) => [name, fx(bin(40000))])), ...Object.fromEntries(MON_BIN_NAMES.map((name) => [name, fm(bin(40000))])), ...Object.fromEntries(SETUP_BIN_NAMES.map((name) => [name, fp(bin(40000))])) }, R),
           lib: d(
             {
               systemd: fx(
@@ -345,7 +367,7 @@ export function createFs() {
           share: d(
             {
               man: d(
-                { man1: d({ ...Object.fromEntries(MAN_PAGE_NAMES.map((name) => [name + '.1.gz', man()])), ...Object.fromEntries(SVC_BIN_NAMES.map((name) => [name + '.1.gz', fx(man())])), ...Object.fromEntries(MON_BIN_NAMES.map((name) => [name + '.1.gz', fm(man())])) }, R) },
+                { man1: d({ ...Object.fromEntries(MAN_PAGE_NAMES.map((name) => [name + '.1.gz', man()])), ...Object.fromEntries(SVC_BIN_NAMES.map((name) => [name + '.1.gz', fx(man())])), ...Object.fromEntries(MON_BIN_NAMES.map((name) => [name + '.1.gz', fm(man())])), ...Object.fromEntries(SETUP_BIN_NAMES.map((name) => [name + '.1.gz', fp(man())])) }, R) },
                 R
               ),
             },

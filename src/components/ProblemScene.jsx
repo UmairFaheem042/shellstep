@@ -17,6 +17,9 @@ const SCENES = {
   'systemd-services': 'services',
   'monitoring-and-performance': 'gauges',
   'schedule-jobs': 'clock',
+  'package-management': 'packages',
+  'disks-and-filesystem': 'drives',
+  'shell-configuration': 'dotfile',
 }
 
 const CAPTIONS = {
@@ -35,6 +38,9 @@ const CAPTIONS = {
   services: 'After a reboot, who starts these programs, and who notices when one dies?',
   gauges: 'Slow could be CPU, memory or disk. Which one is it?',
   clock: 'It is 02:30 and the backup must run. Nobody is awake to press enter.',
+  packages: 'You need htop, and it is not installed. Download an installer, or is there a better way?',
+  drives: 'A new disk is plugged in, but nothing in the file tree changed. Where is it?',
+  dotfile: 'Terminal one knows ll. A new terminal does not. Why?',
   question: 'There is a problem to solve. Step through the lesson to solve it.',
 }
 
@@ -407,6 +413,74 @@ function ClockScene() {
   )
 }
 
+function PackagesScene() {
+  const ways = ['htop-setup.exe ?', 'apt install htop ?']
+  return (
+    <>
+      <div className="lock-col">
+        <div className="lock-user">htop</div>
+      </div>
+      <span className="pipe-arrow">←</span>
+      <div className="lock-col">
+        {ways.map((w, i) => (
+          <div className="lock-file" key={w} style={{ animationDelay: `${i * 0.3}s` }}>
+            {w}
+            <span className="lock-q blink">which way?</span>
+          </div>
+        ))}
+      </div>
+    </>
+  )
+}
+
+function DrivesScene() {
+  const rows = [
+    ['sda  /', 100],
+    ['sdb  ?', 6],
+  ]
+  return (
+    <>
+      <div className="doc-win">
+        <div className="doc-title">lsblk</div>
+        <div className="proc-list">
+          {rows.map(([name, pct]) => (
+            <div className={'proc-row' + (pct < 10 ? ' hit' : '')} key={name}>
+              <span />
+              <b>{name}</b>
+              <div className="proc-bar">
+                <i style={{ width: `${pct}%` }} />
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+      <div className="scene-badge">
+        <span>SDB MOUNTED ON</span>
+        <b className="blink">?</b>
+      </div>
+    </>
+  )
+}
+
+function DotfileScene() {
+  const tabs = [
+    ['terminal 1', 'll \u2713'],
+    ['terminal 2', 'll: not found'],
+  ]
+  return (
+    <>
+      <div className="lock-col">
+        {tabs.map(([name, result], i) => (
+          <div className="lock-file" key={name} style={{ animationDelay: `${i * 0.3}s` }}>
+            {name}
+            <span className={i ? 'lock-q blink' : undefined}>{result}</span>
+          </div>
+        ))}
+      </div>
+    </>
+  )
+}
+
 export default function ProblemScene({ lessonId, speed, paused }) {
   const scene = SCENES[lessonId] ?? 'question'
   return (
@@ -426,6 +500,9 @@ export default function ProblemScene({ lessonId, speed, paused }) {
       {scene === 'services' && <ServicesScene />}
       {scene === 'gauges' && <GaugesScene />}
       {scene === 'clock' && <ClockScene />}
+      {scene === 'packages' && <PackagesScene />}
+      {scene === 'drives' && <DrivesScene />}
+      {scene === 'dotfile' && <DotfileScene />}
       {scene === 'question' && <div className="q-big">?</div>}
       <div className="scene-cap">{CAPTIONS[scene]}</div>
     </div>
