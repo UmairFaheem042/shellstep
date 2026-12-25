@@ -46,7 +46,7 @@ src/
                 explain.js (turns a command into the animation plan)
   data/         course.js (modules and lessons), lessons/*.js (one file per lesson),
                 cheatsheets.js, author.js
-  index.css, step4.css   all styling, driven by CSS variables
+  index.css               all styling, driven by CSS variables
 public/         favicon
 vercel.json     Vercel config: SPA rewrite, security headers, caching
 netlify.toml    Netlify config: same, for Netlify

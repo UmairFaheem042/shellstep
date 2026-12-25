@@ -42,30 +42,32 @@ export default function LessonPicker({ lessonId, progress }) {
             const isOpen = openMod === m.id
             return (
               <div key={m.id}>
-                <button className="pick-mod" onClick={() => setOpenMod(isOpen ? null : m.id)}>
+                <button className="pick-mod" aria-expanded={isOpen} onClick={() => setOpenMod(isOpen ? null : m.id)}>
                   <i className="dot" style={{ background: m.color }} />
                   {m.num}. {m.title}
                   <span className="count">
                     {done}/{m.lessons.length}
                   </span>
-                  {isOpen ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
+                  <ChevronRight size={15} className="pick-chev" />
                 </button>
-                {isOpen && (
-                  <div className="pick-lessons">
-                    {m.lessons.map((l) => (
-                      <Link
-                        key={l.id}
-                        to={`/learn/${l.id}`}
-                        className={'pick-lesson' + (l.id === lessonId ? ' active' : '')}
-                      >
-                        <span className={'check-circle' + (isDone(l, progress) ? ' done' : '')}>
-                          <Check size={11} strokeWidth={3} />
-                        </span>
-                        {l.title}
-                      </Link>
-                    ))}
+                <div className={'pick-collapse' + (isOpen ? ' open' : '')}>
+                  <div className="pick-clip">
+                    <div className="pick-lessons">
+                      {m.lessons.map((l) => (
+                        <Link
+                          key={l.id}
+                          to={`/learn/${l.id}`}
+                          className={'pick-lesson' + (l.id === lessonId ? ' active' : '')}
+                        >
+                          <span className={'check-circle' + (isDone(l, progress) ? ' done' : '')}>
+                            <Check size={11} strokeWidth={3} />
+                          </span>
+                          {l.title}
+                        </Link>
+                      ))}
+                    </div>
                   </div>
-                )}
+                </div>
               </div>
             )
           })}

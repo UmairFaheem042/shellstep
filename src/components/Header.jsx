@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useMatch } from 'react-router-dom'
 import { Moon, Search, Sun } from 'lucide-react'
 import { allLessons, isDone } from '../data/course'
@@ -10,6 +10,7 @@ import SearchPalette from './SearchPalette'
 export default function Header({ progress }) {
   const [theme, setTheme] = useState(() => localStorage.getItem('shellstep:theme') || 'light')
   const [searching, setSearching] = useState(false)
+  const fadeTimer = useRef(null)
   const match = useMatch('/learn/:lessonId')
   const onLearn = !!match
   const doneCount = allLessons.filter((l) => isDone(l, progress)).length
@@ -18,6 +19,16 @@ export default function Header({ progress }) {
     document.documentElement.dataset.theme = theme
     localStorage.setItem('shellstep:theme', theme)
   }, [theme])
+
+  // Light <-> dark: the class makes every colour ease over for a moment (see "theme-fade" in index.css).
+  // It is added only on a click, so the first paint of the page never animates.
+  const toggleTheme = () => {
+    const root = document.documentElement
+    root.classList.add('theme-fade')
+    clearTimeout(fadeTimer.current)
+    fadeTimer.current = setTimeout(() => root.classList.remove('theme-fade'), 500)
+    setTheme((t) => (t === 'light' ? 'dark' : 'light'))
+  }
 
   useEffect(() => {
     const onKey = (e) => {
@@ -60,7 +71,7 @@ export default function Header({ progress }) {
         <button
           className="icon-btn"
           aria-label="Toggle dark mode"
-          onClick={() => setTheme((t) => (t === 'light' ? 'dark' : 'light'))}
+          onClick={toggleTheme}
         >
           {theme === 'light' ? <Moon size={17} /> : <Sun size={17} />}
         </button>
